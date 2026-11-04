@@ -32,6 +32,19 @@ These cover listing, adding, updating, and removing components, including admin
 permissions and validation. Dynamic route parameters must be awaited in Next.js
 16 before passing bundle or component IDs to the models.
 
+## Product datasheet regression tests
+
+Run the PDF-serving route tests with:
+
+```bash
+npm test -- src/app/uploads/datasheets
+```
+
+These cover asynchronous Next.js route parameters, PDF bytes and response
+headers, nested paths, missing files, and file-read errors. The datasheet route
+must await its parameters before resolving the uploaded file path; otherwise PDF
+previews and downloads return a server error before the file is read.
+
 ## Dashboard cost drill-downs
 
 Cost Breakdown bars open complete orders for the selected cost category and
