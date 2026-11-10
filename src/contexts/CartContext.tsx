@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useReducer, useEffect } from 'react';
+import React, { createContext, useContext, useReducer, useEffect, useCallback } from 'react';
 import { CartItem, AffiliateCode } from '@/lib/types';
 import { trackAddToCart, trackRemoveFromCart, formatGAItem } from '@/components/GoogleAnalytics';
 
@@ -10,10 +10,13 @@ interface CartState {
   affiliateCode?: AffiliateCode;
 }
 
+type CartItemPricing = Pick<CartItem, 'product_id' | 'product_price' | 'product_tax_percentage'>;
+
 type CartAction =
   | { type: 'ADD_ITEM'; payload: CartItem }
   | { type: 'REMOVE_ITEM'; payload: string } // product_id
   | { type: 'UPDATE_QUANTITY'; payload: { product_id: string; quantity: number } }
+  | { type: 'UPDATE_ITEM_PRICES'; payload: CartItemPricing[] }
   | { type: 'CLEAR_CART' }
   | { type: 'TOGGLE_CART' }
   | { type: 'OPEN_CART' }
@@ -28,6 +31,7 @@ interface CartContextType {
   addItem: (item: Omit<CartItem, 'quantity'>, quantity?: number) => void;
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
+  updateItemPrices: (items: CartItemPricing[]) => void;
   clearCart: () => void;
   toggleCart: () => void;
   openCart: () => void;
@@ -55,6 +59,7 @@ const cartReducer = (state: CartState, action: CartAction): CartState => {
         const updatedItems = [...state.items];
         updatedItems[existingItemIndex] = {
           ...updatedItems[existingItemIndex],
+          ...action.payload,
           quantity: updatedItems[existingItemIndex].quantity + action.payload.quantity
         };
         return { ...state, items: updatedItems };
@@ -84,6 +89,27 @@ const cartReducer = (state: CartState, action: CartAction): CartState => {
           : item
       );
       return { ...state, items: updatedItems };
+    }
+
+    case 'UPDATE_ITEM_PRICES': {
+      const prices = new Map(action.payload.map(item => [item.product_id, item]));
+      let changed = false;
+      const items = state.items.map(item => {
+        const pricing = prices.get(item.product_id);
+        if (!pricing || (
+          item.product_price === pricing.product_price &&
+          item.product_tax_percentage === pricing.product_tax_percentage
+        )) {
+          return item;
+        }
+        changed = true;
+        return {
+          ...item,
+          product_price: pricing.product_price,
+          product_tax_percentage: pricing.product_tax_percentage,
+        };
+      });
+      return changed ? { ...state, items } : state;
     }
 
     case 'CLEAR_CART':
@@ -129,9 +155,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const savedCart = localStorage.getItem('payoffsolar-cart');
     if (savedCart) {
       try {
-        const cartItems = JSON.parse(savedCart);
+        const cartItems: CartItem[] = JSON.parse(savedCart);
         // Ensure all cart items have the product_tax_percentage field (for backward compatibility)
-        const migratedCartItems = cartItems.map((item: any) => ({
+        const migratedCartItems = cartItems.map(item => ({
           ...item,
           product_tax_percentage: item.product_tax_percentage ?? 0
         }));
@@ -150,7 +176,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.error('Error loading affiliate code from localStorage:', _error);
       }
     }
-  }, []); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Save cart to localStorage whenever it changes
   useEffect(() => {
@@ -215,6 +241,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateQuantity = (productId: string, quantity: number) => {
     dispatch({ type: 'UPDATE_QUANTITY', payload: { product_id: productId, quantity } });
   };
+
+  const updateItemPrices = useCallback((items: CartItemPricing[]) => {
+    dispatch({ type: 'UPDATE_ITEM_PRICES', payload: items });
+  }, []);
 
   const clearCart = () => {
     dispatch({ type: 'CLEAR_CART' });
@@ -288,6 +318,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     addItem,
     removeItem,
     updateQuantity,
+    updateItemPrices,
     clearCart,
     toggleCart,
     openCart,

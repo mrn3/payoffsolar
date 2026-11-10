@@ -23,6 +23,7 @@ The Stripe payment integration has been implemented for the checkout process. Th
 
 - **Stripe Elements Integration**: Secure card input using Stripe's hosted elements
 - **Payment Intent Creation**: Server-side payment intent creation with proper metadata
+- **Current Checkout Prices**: Checkout refreshes saved cart prices and tax rates from the catalog. The server independently reloads current product prices, tax rates, and validated affiliate discounts before creating a payment intent; saved cart prices are not price guarantees.
 - **Form Validation**: Client-side validation with error display for required fields
 - **Order Creation**: Automatic order creation upon successful payment
 - **Google Analytics Tracking**: Purchase tracking integration
@@ -88,6 +89,7 @@ Use any future expiry date, any 3-digit CVC, and any ZIP code.
 - **Endpoint**: `POST /api/stripe/payment-intent`
 - **Purpose**: Creates a payment intent with order details
 - **Includes**: Tax calculation, shipping, affiliate discounts
+- **Pricing**: Product IDs and quantities identify the purchase. Prices and tax rates are loaded from the database, and the response includes the current items, affiliate discount, and total. If pricing changes after checkout loads, the payment form updates the cart and requires the customer to review the new total and submit again before confirming payment.
 
 ### Webhook Handler
 - **Endpoint**: `POST /api/stripe/webhook`
@@ -98,6 +100,15 @@ Use any future expiry date, any 3-digit CVC, and any ZIP code.
 - **Endpoint**: `POST /api/orders/public`
 - **Purpose**: Creates order record after successful payment
 - **Includes**: Customer info, items, payment details
+- **Order Prices**: Order lines use the payment intent's `items_data` price snapshot, matching webhook-created orders. The total is the amount charged by Stripe, not a saved cart total.
+
+### Testing Saved Carts
+
+1. Add a product to the cart, then change its price in the admin panel.
+2. Open checkout and verify that the order summary and payment button show the new price, with quantities preserved.
+3. Change the price again while checkout remains open, then submit payment. Verify that the cart updates and asks for review without confirming a charge.
+4. Submit again and verify that Stripe, the order lines, and the order confirmation use the updated prices.
+5. Repeat with a price decrease, an affiliate discount, and a product that becomes inactive.
 
 ## Security Features
 

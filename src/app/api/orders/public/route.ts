@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import {OrderModel, OrderItemModel, ContactModel} from '@/lib/models';
 import stripe from '@/lib/stripe';
+
+const paymentItemsSchema = z.array(z.object({
+  product_id: z.string().min(1),
+  quantity: z.number().int().positive().safe(),
+  price: z.number().finite().nonnegative(),
+})).nonempty();
 
 export async function POST(request: NextRequest) {
   try {
@@ -21,6 +28,21 @@ export async function POST(request: NextRequest) {
     if (paymentIntent.status !== 'succeeded') {
       return NextResponse.json(
         { error: 'Payment not completed' },
+        { status: 400 }
+      );
+    }
+
+    const itemsData = paymentIntent.metadata.items_data;
+    if (!itemsData) {
+      return NextResponse.json(
+        { error: 'Payment item details are missing' },
+        { status: 400 }
+      );
+    }
+    const paymentItems = paymentItemsSchema.safeParse(JSON.parse(itemsData));
+    if (!paymentItems.success) {
+      return NextResponse.json(
+        { error: 'Payment item details are invalid' },
         { status: 400 }
       );
     }
@@ -52,8 +74,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Calculate total from payment intent metadata
-    const total = parseFloat(paymentIntent.metadata.total || '0');
+    const total = paymentIntent.amount / 100;
 
     // Create order
     const orderId = await OrderModel.create({
@@ -64,12 +85,12 @@ export async function POST(request: NextRequest) {
     });
 
     // Create order items
-    for (const item of items) {
+    for (const item of paymentItems.data) {
       await OrderItemModel.create({
         order_id: orderId,
         product_id: item.product_id,
         quantity: item.quantity,
-        price: item.product_price,
+        price: item.price,
       });
     }
 

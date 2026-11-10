@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useStripe, useElements, CardElement } from '@stripe/react-stripe-js';
 import { useCart } from '@/contexts/CartContext';
 import { trackPurchase, formatGAItem } from '@/components/GoogleAnalytics';
 import toast from 'react-hot-toast';
 import { FaSpinner, FaLock } from 'react-icons/fa';
+import type { AffiliateCode, CartItem, Product } from '@/lib/types';
 
 interface PaymentFormProps {
   customerInfo: {
@@ -31,12 +32,69 @@ interface PaymentFormProps {
   onValidationError: (message: string) => void;
 }
 
+interface PaymentIntentResponse {
+  clientSecret?: string;
+  amount?: number;
+  items?: CartItem[];
+  affiliateCode?: AffiliateCode;
+  error?: string;
+}
+
 export default function PaymentForm({ customerInfo, shippingMethod, shippingCost, shippingMethods, selectedWarehouse, onSuccess, onValidationError }: PaymentFormProps) {
   const stripe = useStripe();
   const elements = useElements();
-  const { state, getTotalPrice, getTotalDiscount, getTotalTax, clearCart } = useCart();
+  const { state, getTotalPrice, getTotalTax, clearCart, updateItemPrices, applyAffiliateCode } = useCart();
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [isRefreshingPrices, setIsRefreshingPrices] = useState(true);
+  const [priceRefreshError, setPriceRefreshError] = useState<string | null>(null);
+  const [priceRefreshAttempt, setPriceRefreshAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const refreshPrices = async () => {
+      setIsRefreshingPrices(true);
+      setPriceRefreshError(null);
+      try {
+        const prices = await Promise.all(state.items.map(async item => {
+          const response = await fetch(`/api/public/products/${encodeURIComponent(item.product_id)}`, {
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          if (!response.ok) {
+            throw new Error(response.status === 404
+              ? 'An item in your cart is no longer available. Please review your cart.'
+              : 'Unable to check current prices. Please retry before paying.');
+          }
+          const { product }: { product: Product } = await response.json();
+          const price = Number(product.price);
+          const taxPercentage = Number(product.tax_percentage ?? 0);
+          if (product.price === null || !Number.isFinite(price) || price < 0 || !Number.isFinite(taxPercentage) || taxPercentage < 0) {
+            throw new Error('Unable to check current prices. Please retry before paying.');
+          }
+          return {
+            product_id: item.product_id,
+            product_price: price,
+            product_tax_percentage: taxPercentage,
+          };
+        }));
+        if (!controller.signal.aborted) {
+          updateItemPrices(prices);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error('Error refreshing cart prices:', error);
+          setPriceRefreshError(error instanceof Error ? error.message : 'Unable to check current prices.');
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsRefreshingPrices(false);
+        }
+      }
+    };
+    void refreshPrices();
+    return () => controller.abort();
+  }, [state.items, updateItemPrices, priceRefreshAttempt]);
 
   // Check if Stripe is properly configured
   const isStripeConfigured = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY &&
@@ -53,6 +111,10 @@ export default function PaymentForm({ customerInfo, shippingMethod, shippingCost
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setPaymentError(null);
+
+    if (isRefreshingPrices || priceRefreshError) {
+      return;
+    }
 
     if (!stripe || !elements) {
       setPaymentError('Stripe has not loaded yet. Please try again.');
@@ -118,14 +180,30 @@ export default function PaymentForm({ customerInfo, shippingMethod, shippingCost
         }),
       });
 
-      const { clientSecret, paymentIntentId, error } = await response.json();
+      const {
+        clientSecret, amount, items: currentItems, affiliateCode: currentAffiliateCode, error,
+      }: PaymentIntentResponse = await response.json();
 
-      if (error) {
-        throw new Error(error);
+      if (!response.ok || error) {
+        throw new Error(error || 'Failed to create payment intent');
       }
 
-      if (!clientSecret) {
+      if (!clientSecret || typeof amount !== 'number' || !Number.isFinite(amount) || !Array.isArray(currentItems)) {
         throw new Error('Failed to create payment intent');
+      }
+
+      const pricesChanged = currentItems.some((item, index) => (
+        item.product_price !== Number(state.items[index]?.product_price) ||
+        item.product_tax_percentage !== Number(state.items[index]?.product_tax_percentage)
+      )) || Math.round(amount * 100) !== Math.round(calculateTotal() * 100);
+
+      updateItemPrices(currentItems);
+      if (currentAffiliateCode) {
+        applyAffiliateCode(currentAffiliateCode);
+      }
+      if (pricesChanged) {
+        setPaymentError('Prices have changed. Your cart has been updated. Please review the new total and submit your payment again.');
+        return;
       }
 
       // Confirm payment
@@ -154,7 +232,7 @@ export default function PaymentForm({ customerInfo, shippingMethod, shippingCost
       if (paymentIntent?.status === 'succeeded') {
         // Track purchase in Google Analytics
         try {
-          const items = state.items.map(item => formatGAItem({
+          const items = currentItems.map(item => formatGAItem({
             id: item.product_id,
             sku: item.product_sku,
             name: item.product_name,
@@ -162,7 +240,7 @@ export default function PaymentForm({ customerInfo, shippingMethod, shippingCost
             category_name: 'Product'
           }, item.quantity));
 
-          trackPurchase(paymentIntent.id, calculateTotal(), 'USD', items);
+          trackPurchase(paymentIntent.id, amount, 'USD', items);
         } catch (error) {
           console.error('Error tracking purchase:', error);
         }
@@ -177,7 +255,7 @@ export default function PaymentForm({ customerInfo, shippingMethod, shippingCost
             body: JSON.stringify({
               paymentIntentId: paymentIntent.id,
               customerInfo,
-              items: state.items,
+              items: currentItems,
               shipping: {
                 method: shippingMethod,
                 methodLabel: selectedMethod?.name || shippingMethod,
@@ -273,6 +351,21 @@ STRIPE_SECRET_KEY=sk_test_your_key_here`}
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {isRefreshingPrices && (
+        <p role="status" className="text-sm text-gray-600">Checking current prices...</p>
+      )}
+      {priceRefreshError && (
+        <div role="alert" className="bg-red-50 border border-red-200 rounded-md p-3">
+          <p className="text-sm text-red-600">{priceRefreshError}</p>
+          <button
+            type="button"
+            onClick={() => setPriceRefreshAttempt(attempt => attempt + 1)}
+            className="mt-2 text-sm text-red-700 underline"
+          >
+            Retry price check
+          </button>
+        </div>
+      )}
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-2">
           Card Information
@@ -283,7 +376,7 @@ STRIPE_SECRET_KEY=sk_test_your_key_here`}
       </div>
 
       {paymentError && (
-        <div className="bg-red-50 border border-red-200 rounded-md p-3">
+        <div role="alert" className="bg-red-50 border border-red-200 rounded-md p-3">
           <p className="text-sm text-red-600">{paymentError}</p>
         </div>
       )}
@@ -300,7 +393,7 @@ STRIPE_SECRET_KEY=sk_test_your_key_here`}
 
       <button
         type="submit"
-        disabled={!stripe || isProcessing}
+        disabled={!stripe || isProcessing || isRefreshingPrices || !!priceRefreshError}
         className="w-full bg-green-500 text-white px-6 py-3 rounded-md hover:bg-green-600 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
       >
         {isProcessing ? (
