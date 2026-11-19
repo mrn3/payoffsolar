@@ -5,6 +5,7 @@ import { getSession, isContact } from '@/lib/auth';
 import { OrderModel, InvoiceModel, SiteSettingsModel } from '@/lib/models';
 import { sendEmail, sendEmailWithAttachment } from '@/lib/email';
 import { trackOutboundEmail } from '@/lib/communication/tracking';
+import { getInvoiceBaseUrl } from '@/lib/invoice-payments';
 
 export const runtime = 'nodejs';
 
@@ -15,13 +16,6 @@ const BodySchema = z.object({
   subject: z.string().optional(),
   body: z.string().optional()
 });
-
-function getBaseUrl(req: NextRequest) {
-  const envBase = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_APP_URL;
-  if (envBase) return envBase.replace(/\/$/, '');
-  const url = new URL(req.url);
-  return `${url.protocol}//${url.host}`;
-}
 
 import { generateInvoiceHTML } from '../invoice/route';
 
@@ -65,8 +59,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const businessAddress = await SiteSettingsModel.getValue('business_address') || '11483 S Wexford Way, South Jordan, UT 84009';
     const businessPhone = await SiteSettingsModel.getValue('business_phone') || '(801) 448-6396';
 
-    const html = await generateInvoiceHTML(order, invoice, businessAddress, businessPhone);
-    const baseUrl = getBaseUrl(request);
+    const baseUrl = getInvoiceBaseUrl(request.url);
+    const html = generateInvoiceHTML(order, invoice, businessAddress, businessPhone, baseUrl);
     const invoiceUrl = `${baseUrl}/api/orders/${id}/invoice`;
 
     const defaultSubject = `Invoice From Payoff Solar — Order #${order.id.substring(0, 8)}`;

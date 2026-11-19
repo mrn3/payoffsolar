@@ -10,6 +10,13 @@ if (!stripeSecretKey || stripeSecretKey === 'your-stripe-secret-key') {
   // During build time or when keys are not properly configured,
   // create a dummy Stripe instance that will throw meaningful errors
   stripe = {
+    checkout: {
+      sessions: {
+        create: () => {
+          throw new Error('Stripe is not properly configured. Please set STRIPE_SECRET_KEY environment variable.');
+        },
+      },
+    },
     paymentIntents: {
       retrieve: () => {
         throw new Error('Stripe is not properly configured. Please set STRIPE_SECRET_KEY environment variable.');

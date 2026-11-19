@@ -272,6 +272,7 @@ export default function PaymentManager({ orderId, payments, orderTotal, onPaymen
                     {payment.notes || '-'}
                   </td>
                   <td className="whitespace-nowrap px-3 py-4 text-sm text-right">
+                    {payment.stripe_payment_intent_id ? <span className="text-gray-500">Managed by Stripe</span> : <>
                     <button
                       onClick={() => handleEdit(payment)}
                       disabled={loading}
@@ -288,6 +289,7 @@ export default function PaymentManager({ orderId, payments, orderTotal, onPaymen
                     >
                       <FaTrash className="h-4 w-4" />
                     </button>
+                    </>}
                   </td>
                 </tr>
               ))}

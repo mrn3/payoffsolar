@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import stripe from '@/lib/stripe';
-import { AffiliateCodeModel, OrderModel, OrderItemModel, ContactModel, ProductModel, ProductCostBreakdownModel, CostItemModel, Contact } from '@/lib/models';
+import { AffiliateCodeModel, OrderModel, OrderItemModel, ContactModel, ProductModel, ProductCostBreakdownModel, CostItemModel, Contact, PaymentModel } from '@/lib/models';
+import { getCardPaymentAmounts } from '@/lib/invoice-payments';
 import { sendEmail } from '@/lib/email';
 import { trackOutboundEmail } from '@/lib/communication/tracking';
 
@@ -32,6 +33,27 @@ export async function POST(request: NextRequest) {
       case 'payment_intent.succeeded':
         const paymentIntent = event.data.object;
         console.log('Payment succeeded:', paymentIntent.id);
+
+        if (paymentIntent.metadata.payment_type === 'invoice') {
+          const { order_id, invoice_id, invoice_balance_cents, processing_fee_cents } = paymentIntent.metadata;
+          const balanceCents = Number(invoice_balance_cents);
+          const { feeCents, amountCents } = getCardPaymentAmounts(balanceCents);
+          if (!order_id || !invoice_id || processing_fee_cents === undefined ||
+              Number(processing_fee_cents) !== feeCents ||
+              paymentIntent.currency !== 'usd' || paymentIntent.amount !== amountCents ||
+              paymentIntent.amount_received !== amountCents) {
+            throw new Error(`Invalid invoice payment details for ${paymentIntent.id}`);
+          }
+          await PaymentModel.recordInvoiceCardPayment({
+            orderId: order_id,
+            invoiceId: invoice_id,
+            paymentIntentId: paymentIntent.id,
+            amountCents,
+            feeCents,
+            paymentDate: new Date(event.created * 1000).toISOString().split('T')[0],
+          });
+          break;
+        }
 
         // Track affiliate code usage if present
         const affiliateCodeId = paymentIntent.metadata.affiliate_code_id;

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { OrderModel, InvoiceModel, SiteSettingsModel } from '@/lib/models';
 import type { OrderWithItems, Invoice } from '@/lib/models';
 import { format } from 'date-fns';
+import { getCardPaymentAmounts, getInvoiceBaseUrl, getInvoiceTotals } from '@/lib/invoice-payments';
 
 export async function GET(
   request: NextRequest,
@@ -34,12 +35,14 @@ export async function GET(
     const businessPhone = await SiteSettingsModel.getValue('business_phone') || '(801) 448-6396';
 
     // Generate simple HTML for the invoice
-    const html = generateInvoiceHTML(order, invoice, businessAddress, businessPhone);
+    const html = generateInvoiceHTML(order, invoice, businessAddress, businessPhone,
+      getInvoiceBaseUrl(request.url), request.nextUrl.searchParams.get('payment') === 'processing');
 
     // Return HTML for viewing
     return new NextResponse(html, {
       headers: {
         'Content-Type': 'text/html',
+        'Cache-Control': 'no-store',
         'Content-Disposition': `inline; filename="invoice-${invoice.invoice_number}.html"`
       }
     });
@@ -49,17 +52,22 @@ export async function GET(
   }
 }
 
-export function generateInvoiceHTML(order: OrderWithItems, invoice: Invoice, businessAddress: string, businessPhone: string): string {
+export function generateInvoiceHTML(
+  order: OrderWithItems, invoice: Invoice, businessAddress: string, businessPhone: string,
+  baseUrl = getInvoiceBaseUrl('https://payoffsolar.com'), paymentPending = false
+): string {
   const orderDate = format(new Date(order.order_date), 'MMMM d, yyyy');
   const invoiceDate = format(new Date(invoice.created_at), 'MMMM d, yyyy');
   const dueDate = format(new Date(invoice.due_date), 'MMMM d, yyyy');
   const contactName = order.contact_name;
-  // Calculate total from line items instead of using stored invoice amount
-  const calculatedTotal = order.items?.reduce((total, item) => {
-    return total + (Number(item.price) * item.quantity);
-  }, 0) || 0;
-  const totalPaid = order.payments?.reduce((sum, payment) => sum + Number(payment.amount), 0) || 0;
-  const balanceOwed = Number((calculatedTotal - totalPaid).toFixed(2));
+  const { totalCents, paidCents, feeCents, balanceCents } = getInvoiceTotals(order);
+  const calculatedTotal = totalCents / 100;
+  const totalPaid = paidCents / 100;
+  const balanceOwed = balanceCents / 100;
+  const canPayByCard = balanceCents > 0 && invoice.status !== 'cancelled' &&
+    !['cancelled', 'canceled'].includes(order.status.toLowerCase());
+  const cardAmounts = canPayByCard ? getCardPaymentAmounts(balanceCents) : null;
+  const paymentUrl = `${baseUrl}/api/orders/${encodeURIComponent(order.id)}/invoice/pay`;
   const invoiceStatus = invoice.status.toLowerCase() === 'paid' && balanceOwed > 0
     ? (totalPaid > 0 ? 'partial' : 'pending')
     : invoice.status;
@@ -233,6 +241,10 @@ export function generateInvoiceHTML(order: OrderWithItems, invoice: Invoice, bus
         <div class="invoice-title">INVOICE</div>
     </div>
 
+    ${paymentPending && balanceCents > 0 ? `
+    <p role="status">Your card payment is being confirmed. <a href="${baseUrl}/api/orders/${encodeURIComponent(order.id)}/invoice">Refresh the invoice</a> in a moment to see the payment and Fee line item.</p>
+    ` : ''}
+
     <div class="info-section" style="text-align: center; margin-bottom: 30px; padding: 20px; background-color: #f9fafb; border-radius: 8px;">
         <h3 style="margin-bottom: 10px; color: #374151;">Business Information</h3>
         <p style="margin: 5px 0; color: #6b7280;"><strong>Address:</strong> ${businessAddress}</p>
@@ -298,6 +310,15 @@ export function generateInvoiceHTML(order: OrderWithItems, invoice: Invoice, bus
                 </tr>
                 `;
             }).join('') || '<tr><td colspan="5">No items found</td></tr>'}
+            ${feeCents > 0 ? `
+            <tr>
+                <td>Fee</td>
+                <td>3% card processing</td>
+                <td>1</td>
+                <td class="price">$${(feeCents / 100).toFixed(2)}</td>
+                <td class="price">$${(feeCents / 100).toFixed(2)}</td>
+            </tr>
+            ` : ''}
         </tbody>
     </table>
 
@@ -388,7 +409,11 @@ export function generateInvoiceHTML(order: OrderWithItems, invoice: Invoice, bus
 
     <div class="info-section" style="background-color: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 16px; margin-bottom: 20px;">
         <h3 style="margin-top: 0; color: #9f1239;">Credit Card / Debit Card (least preferred)</h3>
-        <p style="margin: 5px 0; color: #be123c;">Credit card payments incur a 3% processing fee which will be added to your total.</p>
+        <p style="margin: 5px 0; color: #be123c;">Card payments automatically include an additional 3% processing fee on the remaining balance. After payment, it will appear as a Fee line item on this invoice. Other payment methods do not add this card fee.</p>
+        ${cardAmounts ? `
+        <p style="margin: 5px 0;">Balance: $${balanceOwed.toFixed(2)} + Fee (3%): $${(cardAmounts.feeCents / 100).toFixed(2)} = Card payment total: <strong>$${(cardAmounts.amountCents / 100).toFixed(2)}</strong></p>
+        <p><a href="${paymentUrl}" style="display: inline-block; background-color: #16a34a; color: #fff; padding: 10px 18px; border-radius: 6px; text-decoration: none;">Pay with a credit card</a></p>
+        ` : ''}
     </div>
 
 

@@ -3,10 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {useParams, useRouter} from 'next/navigation';
-import { Order, OrderItem, Contact, Product, CostCategory, CostItem, Warehouse } from '@/lib/types';
+import { OrderItem, Contact, Product, CostCategory, CostItem, Warehouse } from '@/lib/types';
 import ContactAutocomplete from '@/components/ui/ContactAutocomplete';
 import ProductAutocomplete from '@/components/ui/ProductAutocomplete';
 import {FaArrowLeft, FaPlus, FaTrash} from 'react-icons/fa';
+import type { OrderWithItems } from '@/lib/models';
+import { getProcessingFeeCents } from '@/lib/invoice-payments';
 
 // Local interface for form state that allows quantity to be string during editing
 interface FormOrderItem {
@@ -35,6 +37,7 @@ export default function EditOrderPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [processingFeeCents, setProcessingFeeCents] = useState(0);
   const [itemWarehouseOptions, setItemWarehouseOptions] = useState<Record<number, (Warehouse & { available_quantity?: number })[]>>({});
 
   const [formData, setFormData] = useState({
@@ -76,7 +79,8 @@ export default function EditOrderPage() {
 
       if (orderRes.ok) {
         const orderData = await orderRes.json();
-        const _order: Order = orderData.order;
+        const _order: OrderWithItems = orderData.order;
+        setProcessingFeeCents(getProcessingFeeCents(_order.payments));
 
         // Format order_date for HTML date input (YYYY-MM-DD)
         let formattedOrderDate = '';
@@ -433,7 +437,7 @@ export default function EditOrderPage() {
   };
 
   const calculateTotal = () => {
-    return calculateItemsTotal(); // Cost breakdown doesn't affect order total
+    return calculateItemsTotal() + processingFeeCents / 100;
   };
 
   if (loading) {
@@ -761,6 +765,11 @@ export default function EditOrderPage() {
           <div className="flex justify-between items-center">
             <h2 className="text-lg font-medium text-gray-900">Order Summary</h2>
             <div className="text-right">
+              {processingFeeCents > 0 && (
+                <div className="text-sm text-gray-500 mb-1">
+                  Fee (3% card processing): ${(processingFeeCents / 100).toFixed(2)}
+                </div>
+              )}
               <div className="text-xl font-bold text-gray-900">
                 Order Total: ${calculateTotal().toFixed(2)}
               </div>

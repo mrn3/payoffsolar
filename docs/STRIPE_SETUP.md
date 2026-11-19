@@ -43,14 +43,40 @@ NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_your_stripe_publishable_key_here
    - **Requires authentication:** `4000 0025 0000 3155`
    - Use any future expiry date, any 3-digit CVC, and any ZIP code
 
-### 4. Webhook Configuration (Optional)
+### 4. Webhook Configuration (Required for Invoice Card Payments)
 
-For production, you may want to set up webhooks to handle payment events:
+Configure webhooks so successful card payments are recorded on invoices:
 
 1. In your Stripe Dashboard, go to **Developers** > **Webhooks**
 2. Click **Add endpoint**
 3. Set the endpoint URL to: `https://yourdomain.com/api/stripe/webhook`
-4. Select the events you want to listen for (e.g., `payment_intent.succeeded`)
+4. Select `payment_intent.succeeded` (and optionally `payment_intent.payment_failed`).
+5. Set `STRIPE_WEBHOOK_SECRET` to the endpoint signing secret.
+6. Set `NEXT_PUBLIC_SITE_URL` to your public HTTPS site URL so links work in downloaded and emailed PDFs.
+
+### 5. Invoice Card Payments
+
+Before deploying, run the payment schema migration once:
+
+```bash
+node scripts/run-migration.js migrations/add_invoice_card_payments.sql
+```
+
+Unpaid, non-cancelled invoices include a **Pay with a credit card** link to
+Stripe Checkout. The checkout charges the remaining invoice balance plus a
+3% fee, rounded to the nearest cent, and shows the fee separately before payment.
+For example, a $1,000 remaining balance becomes a $1,030 card payment.
+Stripe's $0.50 minimum card payment applies.
+
+Only a verified successful-payment webhook records the payment and adds a
+**Fee** line item to the invoice. Opening or abandoning checkout does not add a
+fee. Webhook retries do not duplicate payments or fees. Card payments are
+read-only in the dashboard; manual payment methods remain unchanged.
+
+Test an invoice with an existing partial payment, complete Stripe test checkout,
+and verify that the invoice (including its PDF) shows the Fee, full payment,
+and a zero balance. Replay the webhook and confirm the totals do not change.
+Also cancel checkout and verify that no fee or payment is recorded.
 
 ## Features Implemented
 

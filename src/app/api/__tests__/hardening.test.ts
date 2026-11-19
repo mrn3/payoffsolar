@@ -36,6 +36,7 @@ const routes = import.meta.glob<ApiModule>([
   '!../orders/public/route.ts',
   '!../orders/[[]id]/invoice/route.ts',
   '!../orders/[[]id]/invoice/pdf/route.ts',
+  '!../orders/[[]id]/invoice/pay/route.ts',
 ]);
 const methods: Method[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const contactRoutes = new Set([
@@ -78,10 +79,11 @@ afterEach(() => {
 });
 
 describe('protected API authentication', () => {
-  it('covers every scoped route except the three intentional public order routes', () => {
-    expect(Object.keys(routes)).toHaveLength(36);
+  it('covers every scoped route except the four intentional public order routes', () => {
+    expect(Object.keys(routes)).toHaveLength(37);
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/route.ts');
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/pdf/route.ts');
+    expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/pay/route.ts');
   });
 
   it.each(Object.entries(routes))('%s rejects unauthenticated requests before database work', async (path, load) => {

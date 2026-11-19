@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession, isContact } from '@/lib/auth';
 import { OrderModel, SiteSettingsModel } from '@/lib/models';
 import { format } from 'date-fns';
+import { getProcessingFeeCents } from '@/lib/invoice-payments';
 
 export async function GET(
   request: NextRequest,
@@ -53,6 +54,7 @@ export async function GET(
 export function generateOrderReceiptHTML(order: any, businessAddress: string, businessPhone: string): string {
   const orderDate = format(new Date(order.order_date), 'MMMM d, yyyy');
   const contactName = order.contact_name;
+  const feeCents = getProcessingFeeCents(order.payments);
     
   return `
 <!DOCTYPE html>
@@ -242,6 +244,15 @@ export function generateOrderReceiptHTML(order: any, businessAddress: string, bu
                 </tr>
                 `;
             }).join('') || '<tr><td colspan="5">No items found</td></tr>'}
+            ${feeCents > 0 ? `
+            <tr>
+                <td>Fee</td>
+                <td>3% card processing</td>
+                <td>1</td>
+                <td class="price">$${(feeCents / 100).toFixed(2)}</td>
+                <td class="price">$${(feeCents / 100).toFixed(2)}</td>
+            </tr>
+            ` : ''}
         </tbody>
     </table>
 

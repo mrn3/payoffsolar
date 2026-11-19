@@ -7,6 +7,7 @@ import { format } from 'date-fns';
 import { FaArrowLeft, FaEdit, FaUser, FaCalendarAlt, FaPhone, FaSms, FaEnvelope } from 'react-icons/fa';
 import DocumentActionsCard from '@/components/orders/DocumentActionsCard';
 import PaymentManagerWrapper from '@/components/orders/PaymentManagerWrapper';
+import { getProcessingFeeCents } from '@/lib/invoice-payments';
 
 interface OrderPageProps {
   params: Promise<{ id: string }>;
@@ -197,6 +198,16 @@ export default async function OrderPage({ params }: OrderPageProps) {
                         </td>
                       </tr>
                     ))}
+                    {getProcessingFeeCents(order.payments) > 0 && (
+                      <tr>
+                        <td colSpan={4} className="py-4 pl-4 pr-3 text-sm text-gray-900 sm:pl-6">
+                          Fee (3% card processing)
+                        </td>
+                        <td className="px-3 py-4 text-sm text-gray-500">
+                          ${(getProcessingFeeCents(order.payments) / 100).toFixed(2)}
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                   <tfoot className="bg-gray-50">
                     <tr>

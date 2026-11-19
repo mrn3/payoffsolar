@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {OrderModel, OrderItemModel, ContactModel, ProductModel, CostItemModel, CostCategoryModel, ProductCostBreakdownModel} from '@/lib/models';
+import {OrderModel, OrderItemModel, ContactModel, ProductModel, CostItemModel, CostCategoryModel, ProductCostBreakdownModel, PaymentModel} from '@/lib/models';
+import { getProcessingFeeCents } from '@/lib/invoice-payments';
 import {getSession, isAdmin} from '@/lib/auth';
 import { updateInventoryForOrder, validateInventoryForOrder, restoreInventoryForOrder } from '@/lib/utils/orderProcessing';
 
@@ -121,7 +122,8 @@ export async function PUT(
       }
 
       // Update total with items
-      data.total = total;
+      const payments = await PaymentModel.getByOrderId(id);
+      data.total = (Math.round(total * 100) + getProcessingFeeCents(payments)) / 100;
 
       // If cost items are not explicitly provided, regenerate them from product defaults
       if (data.costItems === undefined) {

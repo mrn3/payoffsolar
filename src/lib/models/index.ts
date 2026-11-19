@@ -1,4 +1,6 @@
-import {getOne, executeSingle, executeQuery} from '../mysql/connection';
+import {getOne, executeSingle, executeQuery, withTransaction} from '../mysql/connection';
+import type { RowDataPacket } from 'mysql2/promise';
+import { getInvoiceTotals } from '@/lib/invoice-payments';
 import { generateProductSlug } from '@/lib/utils/slug';
 import { cleanPhoneNumber, isValidPhoneNumber } from '@/lib/utils/phone';
 
@@ -1585,6 +1587,8 @@ export interface Payment {
   payment_date: string;
   payment_type: string;
   amount: number | string;
+  processing_fee?: number | string;
+  stripe_payment_intent_id?: string | null;
   notes?: string;
   created_at: string;
   updated_at: string;
@@ -3920,6 +3924,62 @@ export const CostItemModel = {
 
 // Payment model
 export const PaymentModel = {
+  async recordInvoiceCardPayment(data: {
+    orderId: string;
+    invoiceId: string;
+    paymentIntentId: string;
+    amountCents: number;
+    feeCents: number;
+    paymentDate: string;
+  }): Promise<void> {
+    await withTransaction(async (connection) => {
+      // Serialize webhook deliveries for an order before checking for duplicate payments.
+      const [orders] = await connection.execute<RowDataPacket[]>(
+        'SELECT id FROM orders WHERE id = ? FOR UPDATE', [data.orderId]
+      );
+      if (!orders.length) throw new Error('Invoice payment order not found');
+
+      const [existing] = await connection.execute<RowDataPacket[]>(
+        'SELECT id FROM payments WHERE stripe_payment_intent_id = ?', [data.paymentIntentId]
+      );
+      if (existing.length) return;
+
+      const [invoices] = await connection.execute<RowDataPacket[]>(
+        'SELECT id FROM invoices WHERE id = ? AND order_id = ? FOR UPDATE',
+        [data.invoiceId, data.orderId]
+      );
+      if (!invoices.length) throw new Error('Invoice payment invoice not found');
+
+      const [items] = await connection.execute<(RowDataPacket & { price: string; quantity: number })[]>(
+        'SELECT price, quantity FROM order_items WHERE order_id = ?', [data.orderId]
+      );
+      const [payments] = await connection.execute<(RowDataPacket & Payment)[]>(
+        'SELECT * FROM payments WHERE order_id = ?', [data.orderId]
+      );
+      const subtotalCents = Math.round(items.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0) * 100);
+      const previous = getInvoiceTotals({ payments });
+      const totalCents = subtotalCents + previous.feeCents + data.feeCents;
+      const paidCents = previous.paidCents + data.amountCents;
+
+      await connection.execute(
+        `INSERT INTO payments (order_id, payment_date, payment_type, amount, processing_fee, stripe_payment_intent_id, notes)
+         VALUES (?, ?, 'Stripe', ?, ?, ?, ?)`,
+        [data.orderId, data.paymentDate, data.amountCents / 100, data.feeCents / 100,
+          data.paymentIntentId, `Invoice card payment - Payment ID: ${data.paymentIntentId}`]
+      );
+      await connection.execute('UPDATE orders SET total = ? WHERE id = ?', [totalCents / 100, data.orderId]);
+      await connection.execute(
+        `UPDATE invoices SET amount = ?, status = CASE
+           WHEN status = 'cancelled' THEN status
+           WHEN ? >= ? THEN 'paid'
+           WHEN status = 'paid' THEN 'pending'
+           ELSE status END
+         WHERE order_id = ?`,
+        [totalCents / 100, paidCents, totalCents, data.orderId]
+      );
+    });
+  },
+
   async getByOrderId(orderId: string): Promise<Payment[]> {
     return executeQuery<Payment>(
       `SELECT * FROM payments WHERE order_id = ? ORDER BY payment_date DESC, created_at DESC`,

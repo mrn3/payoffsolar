@@ -64,6 +64,53 @@ describe('invoice payment status', () => {
     expect(html).toContain('$2290.00');
   });
 
+  describe('invoice card payments', () => {
+    it('links to card checkout and discloses the fee on the remaining balance', () => {
+      const html = render({ payments: [payment('500.00')] });
+
+      expect(html).toContain('href="https://payoffsolar.com/api/orders/order-1/invoice/pay"');
+      expect(html).toContain('Pay with a credit card');
+      expect(html).toContain('Balance: $2290.00 + Fee (3%): $68.70');
+      expect(html).toContain('Card payment total: <strong>$2358.70</strong>');
+      expect(html).not.toContain('<td>Fee</td>');
+    });
+
+    it('uses the public site URL for payment links in emailed PDFs', () => {
+      const html = generateInvoiceHTML(order, invoice, 'Business address', '555-1234', 'https://invoices.example.test');
+
+      expect(html).toContain('href="https://invoices.example.test/api/orders/order-1/invoice/pay"');
+    });
+
+    it('includes the confirmed fee in the invoice total without charging it again', () => {
+      const html = render({
+        payments: [
+          payment('500.00'),
+          { ...payment('2358.70'), payment_type: 'Stripe', processing_fee: '68.70', stripe_payment_intent_id: 'pi_invoice' },
+        ],
+      });
+
+      expect(html).toContain('<td>Fee</td>');
+      expect(html).toContain('$68.70');
+      expect(html).toContain('$2858.70');
+      expect(html).toContain('$0.00');
+      expect(html).toContain('Paid In Full');
+      expect(html).not.toContain('Pay with a credit card');
+    });
+
+    it('does not offer card payment on cancelled invoices or orders', () => {
+      expect(render({}, 'cancelled')).not.toContain('Pay with a credit card');
+      expect(render({ status: 'Cancelled' })).not.toContain('Pay with a credit card');
+    });
+
+    it('does not add a fee to non-card payments', () => {
+      const html = render({ payments: [payment('2790.00')] });
+
+      expect(html).not.toContain('<td>Fee</td>');
+      expect(html).not.toContain('Pay with a credit card');
+      expect(html).toContain('$2790.00');
+    });
+  });
+
   it.each([undefined, []])('shows pending when payments are %j', (payments) => {
     const html = render({ payments });
 

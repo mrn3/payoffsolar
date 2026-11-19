@@ -58,6 +58,10 @@ export async function PATCH(
       );
     }
 
+    if (existingPayment.stripe_payment_intent_id) {
+      return NextResponse.json({ error: 'Card payments are managed by Stripe and cannot be edited manually' }, { status: 409 });
+    }
+
     // Validate amount if provided
     if (body.amount !== undefined) {
       if (isNaN(Number(body.amount))) {
@@ -107,6 +111,10 @@ export async function DELETE(
         { error: 'Payment not found' },
         { status: 404 }
       );
+    }
+
+    if (existingPayment.stripe_payment_intent_id) {
+      return NextResponse.json({ error: 'Card payments are managed by Stripe and cannot be deleted manually' }, { status: 409 });
     }
 
     await PaymentModel.delete(id);
