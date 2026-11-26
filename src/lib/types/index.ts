@@ -1,3 +1,5 @@
+import type { PalletPricingConfig } from '@/lib/utils/pallet';
+
 // Type definitions without database models to avoid importing mysql2 in client components
 
 export interface User {
@@ -68,6 +70,8 @@ export interface Product {
   slug?: string;
   tax_percentage: number;
   shipping_methods?: ShippingMethod[];
+  pallet_quantity?: number | null; // Panels per full pallet (solar panels only)
+  pallet_pricing?: PalletPricingConfig | null; // Overrides for pallet discount and pallet shipping
   is_bundle: boolean;
   bundle_pricing_type: 'calculated' | 'fixed';
   bundle_discount_percentage: number;
@@ -171,7 +175,10 @@ export interface CartItem {
   product_price: number;
   product_image_url?: string;
   product_tax_percentage: number;
-  quantity: number;
+  quantity: number; // Always in units (panels); pallet lines hold a multiple of pallet_quantity
+  is_pallet?: boolean;
+  pallet_quantity?: number;
+  product_regular_price?: number; // Per-unit price before the pallet discount
   affiliate_code?: string;
   affiliate_discount?: number;
 }

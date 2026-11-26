@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CartProvider, useCart } from '../CartContext';
 import type { AffiliateCode, CartItem } from '@/lib/types';
+import { getCartItemKey } from '@/lib/utils/pallet';
 
 vi.mock('@/components/GoogleAnalytics', () => ({
   trackAddToCart: vi.fn(),
@@ -18,6 +19,9 @@ const savedItem: CartItem = {
 };
 const currentItem: CartItem = {
   ...savedItem, product_price: 100, product_tax_percentage: 7.5,
+};
+const palletItem: CartItem = {
+  ...savedItem, product_price: 70, product_regular_price: 80, quantity: 62, is_pallet: true, pallet_quantity: 31,
 };
 const affiliateCode: AffiliateCode = {
   id: 'affiliate-1', code: 'SOLAR', discount_type: 'percentage', discount_value: 10,
@@ -36,6 +40,8 @@ function CartControls() {
       <button onClick={() => addItem(currentItem, 3)}>Add current product</button>
       <button onClick={() => updateQuantity(savedItem.product_id, 5)}>Change quantity</button>
       <button onClick={() => removeItem(savedItem.product_id)}>Remove product</button>
+      <button onClick={() => addItem(palletItem, 31)}>Add pallet</button>
+      <button onClick={() => updateQuantity(getCartItemKey(palletItem), 93)}>Change pallets</button>
     </>
   );
 }
@@ -102,5 +108,22 @@ describe('saved cart repricing', () => {
     expect(screen.getByTestId('discount')).toHaveTextContent('20');
     expect(screen.getByTestId('tax')).toHaveTextContent('13.5');
     expect(localStorage.getItem('payoffsolar-affiliate-code')).toBe(JSON.stringify(affiliateCode));
+  });
+
+  it('keeps full-pallet and individual purchases of the same product as separate lines', async () => {
+    renderCart();
+    await userEvent.click(screen.getByRole('button', { name: 'Add pallet' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add pallet' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change quantity' }));
+
+    await waitFor(() => {
+      expect(storedItems()).toEqual([{ ...savedItem, quantity: 5 }, { ...palletItem, quantity: 62 }]);
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change pallets' }));
+    await waitFor(() => {
+      expect(storedItems()).toEqual([{ ...savedItem, quantity: 5 }, { ...palletItem, quantity: 93 }]);
+    });
+    expect(screen.getByTestId('subtotal')).toHaveTextContent(String(80 * 5 + 70 * 93));
   });
 });

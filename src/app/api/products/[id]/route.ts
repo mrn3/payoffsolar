@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { validatePalletSettings } from '@/lib/utils/pallet';
 import { ProductModel } from '@/lib/models';
 import {requireAuth, isAdmin} from '@/lib/auth';
 
@@ -77,6 +78,11 @@ export async function PUT(
       }
     }
 
+    const palletErrors = validatePalletSettings(data.pallet_quantity, data.pallet_pricing);
+    if (palletErrors.length > 0) {
+      return NextResponse.json({ error: palletErrors[0] }, { status: 400 });
+    }
+
     // Validate tax percentage if provided
     if (data.tax_percentage !== undefined && data.tax_percentage !== null) {
       const taxPercentage = parseFloat(data.tax_percentage);
@@ -133,6 +139,8 @@ export async function PUT(
       sku: data.sku,
       slug: data.slug,
       shipping_methods: data.shipping_methods,
+      pallet_quantity: data.pallet_quantity === undefined ? undefined : (data.pallet_quantity === null || data.pallet_quantity === '' ? null : Number(data.pallet_quantity)),
+      pallet_pricing: data.pallet_pricing,
       is_bundle: data.is_bundle,
       bundle_pricing_type: data.bundle_pricing_type,
       is_active: data.is_active

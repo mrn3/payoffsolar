@@ -99,6 +99,8 @@ CREATE TABLE IF NOT EXISTS products (
   sku VARCHAR(100) UNIQUE NOT NULL,
   tax_percentage DECIMAL(5, 2) DEFAULT 0.00,
   shipping_methods JSON,
+  pallet_quantity INT NULL,
+  pallet_pricing JSON NULL,
   is_bundle BOOLEAN DEFAULT FALSE,
   bundle_pricing_type ENUM('calculated', 'fixed') DEFAULT 'calculated',
   bundle_discount_percentage DECIMAL(5, 2) DEFAULT 0.00,

@@ -5,9 +5,10 @@ import { NextRequest } from 'next/server';
 import type { AffiliateCode, Product } from '@/lib/models';
 import { POST } from './route';
 
-const { createPaymentIntent, getProduct, validateCode } = vi.hoisted(() => ({
+const { createPaymentIntent, getProduct, getCategory, validateCode } = vi.hoisted(() => ({
   createPaymentIntent: vi.fn(),
   getProduct: vi.fn(),
+  getCategory: vi.fn(),
   validateCode: vi.fn(),
 }));
 
@@ -17,6 +18,7 @@ vi.mock('@/lib/stripe', () => ({
 }));
 vi.mock('@/lib/models', () => ({
   ProductModel: { getById: getProduct },
+  ProductCategoryModel: { getById: getCategory },
   AffiliateCodeModel: { validateCode },
 }));
 
@@ -76,6 +78,48 @@ describe('checkout payment pricing', () => {
     expect(result.items).toEqual([expect.objectContaining({
       product_id: product.id, product_price: price, product_tax_percentage: 7.5, quantity: 2,
     })]);
+  });
+
+  describe('full pallets', () => {
+    const palletProduct = { ...product, category_id: 'solar', pallet_quantity: 31, tax_percentage: 0 };
+    const palletItem = { ...savedItem, product_price: 1, quantity: 62, is_pallet: true };
+
+    beforeEach(() => {
+      getProduct.mockResolvedValue(palletProduct);
+      getCategory.mockResolvedValue({ id: 'solar', name: 'Solar Panels', slug: 'solar-panels' });
+    });
+
+    it('charges the configured pallet price per panel regardless of the saved cart price', async () => {
+      getProduct.mockResolvedValue({ ...palletProduct, pallet_pricing: { discount_per_unit: 15 } });
+
+      const response = await POST(request([palletItem]));
+
+      expect(response.status).toBe(200);
+      expect(createPaymentIntent).toHaveBeenCalledWith(expect.objectContaining({
+        amount: (85 * 62 + 10) * 100,
+        metadata: expect.objectContaining({
+          items_data: JSON.stringify([{ product_id: product.id, quantity: 62, price: 85 }]),
+        }),
+      }));
+      expect((await response.json()).items[0]).toMatchObject({
+        product_price: 85, product_regular_price: 100, is_pallet: true, pallet_quantity: 31,
+      });
+    });
+
+    it.each([
+      ['a partial pallet', { quantity: 40 }, {}, { id: 'solar', name: 'Solar Panels', slug: 'solar-panels' }],
+      ['a product without a pallet quantity', {}, { pallet_quantity: null }, { id: 'solar', name: 'Solar Panels', slug: 'solar-panels' }],
+      ['a product outside solar panels', {}, {}, { id: 'batteries', name: 'Batteries', slug: 'batteries' }],
+    ])('rejects %s', async (_label, itemOverrides, productOverrides, category) => {
+      getProduct.mockResolvedValue({ ...palletProduct, ...productOverrides });
+      getCategory.mockResolvedValue(category);
+
+      const response = await POST(request([{ ...palletItem, ...itemOverrides }]));
+
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toMatch(/pallet/i);
+      expect(createPaymentIntent).not.toHaveBeenCalled();
+    });
   });
 
   it('uses current tax rates rather than the tax saved in the cart', async () => {

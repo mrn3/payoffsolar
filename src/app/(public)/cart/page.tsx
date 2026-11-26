@@ -9,6 +9,7 @@ import { useCart } from '@/contexts/CartContext';
 import Breadcrumb from '@/components/ui/Breadcrumb';
 import AffiliateCodeInput from '@/components/cart/AffiliateCodeInput';
 import {FaArrowLeft, FaImage, FaMinus, FaPlus, FaShoppingCart, FaTrash, FaTag} from 'react-icons/fa';
+import { describePalletLine, getCartItemKey, getCartItemStep } from '@/lib/utils/pallet';
 
 export default function CartPage() {
   const { state, removeItem, updateQuantity, clearCart, getTotalPrice, getTotalDiscount, getDiscountedPrice } = useCart();
@@ -83,7 +84,7 @@ export default function CartPage() {
 
               <div className="divide-y divide-gray-200">
                 {state.items.map((item) => (
-                  <div key={item.product_id} className="p-6">
+                  <div key={getCartItemKey(item)} className="p-6">
                     <div className="flex items-center space-x-4">
                       {/* Product Image */}
                       <div className="flex-shrink-0 w-20 h-20 bg-gray-200 rounded-lg overflow-hidden">
@@ -106,8 +107,17 @@ export default function CartPage() {
                           {item.product_name}
                         </h3>
                         <p className="text-sm text-gray-500">SKU: {item.product_sku}</p>
+                        {item.is_pallet && (
+                          <p className="text-sm font-medium text-green-700">
+                            Full pallet pricing · {describePalletLine(item)}
+                          </p>
+                        )}
                         <p className="text-lg font-medium text-gray-900 mt-1">
+                          {item.is_pallet && item.product_regular_price !== undefined && item.product_regular_price > item.product_price && (
+                            <span className="text-sm text-gray-500 line-through mr-2">{formatPrice(item.product_regular_price)}</span>
+                          )}
                           {formatPrice(item.product_price)}
+                          {item.is_pallet && <span className="text-sm text-gray-500"> / panel</span>}
                         </p>
                       </div>
 
@@ -115,17 +125,19 @@ export default function CartPage() {
                       <div className="flex items-center space-x-3">
                         <div className="flex items-center border border-gray-300 rounded-md">
                           <button
-                            onClick={() => updateQuantity(item.product_id, item.quantity - 1)}
+                            onClick={() => updateQuantity(getCartItemKey(item), item.quantity - getCartItemStep(item))}
                             className="p-2 text-gray-500 hover:text-gray-700 transition-colors"
                             aria-label="Decrease quantity"
                           >
                             <FaMinus className="h-4 w-4" />
                           </button>
                           <span className="px-4 py-2 text-gray-900 font-medium min-w-[3rem] text-center">
-                            {item.quantity}
+                            {item.is_pallet && item.pallet_quantity
+                              ? `${Math.round(item.quantity / item.pallet_quantity)} pallet${Math.round(item.quantity / item.pallet_quantity) === 1 ? '' : 's'}`
+                              : item.quantity}
                           </span>
                           <button
-                            onClick={() => updateQuantity(item.product_id, item.quantity + 1)}
+                            onClick={() => updateQuantity(getCartItemKey(item), item.quantity + getCartItemStep(item))}
                             className="p-2 text-gray-500 hover:text-gray-700 transition-colors"
                             aria-label="Increase quantity"
                           >
@@ -135,7 +147,7 @@ export default function CartPage() {
 
                         {/* Remove Button */}
                         <button
-                          onClick={() => removeItem(item.product_id)}
+                          onClick={() => removeItem(getCartItemKey(item))}
                           className="p-2 text-red-500 hover:text-red-700 transition-colors"
                           aria-label="Remove item"
                         >

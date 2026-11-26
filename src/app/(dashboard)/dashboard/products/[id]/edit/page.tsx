@@ -8,6 +8,10 @@ import PDFUpload from '@/components/ui/PDFUpload';
 import RichTextEditor from '@/components/ui/RichTextEditor';
 import ShippingMethodsEditor from '@/components/ui/ShippingMethodsEditor';
 import BundleItemsManager from '@/components/products/BundleItemsManager';
+import PalletPricingEditor, {
+  palletFormFromProduct, palletPayloadFromForm, validatePalletForm, type PalletFormValues,
+} from '@/components/products/PalletPricingEditor';
+import { isSolarPanelCategory } from '@/lib/utils/pallet';
 import { generateProductSlug } from '@/lib/utils/slug';
 import { FaArrowLeft, FaPlus, FaTrash } from 'react-icons/fa';
 
@@ -34,6 +38,7 @@ export default function EditProductPage() {
     is_active: true
   });
   const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [palletForm, setPalletForm] = useState<PalletFormValues>(() => palletFormFromProduct(null));
   const [costCategories, setCostCategories] = useState<CostCategory[]>([]);
   const [costBreakdowns, setCostBreakdowns] = useState<ProductCostBreakdownWithCategory[]>([]);
   const [uploadedImages, setUploadedImages] = useState<ProductImage[]>([]);
@@ -70,6 +75,7 @@ export default function EditProductPage() {
 
       const data = await response.json();
       setProduct(data.product);
+      setPalletForm(palletFormFromProduct(data.product));
       setFormData({
         name: data.product.name || '',
         description: data.product.description || '',
@@ -302,8 +308,17 @@ export default function EditProductPage() {
     }
   };
 
+  const isSolarPanel = isSolarPanelCategory(categories.find(category => category.id === formData.category_id));
+
   const validateForm = () => {
     const newErrors: Record<string, string> = {};
+
+    if (isSolarPanel) {
+      const palletError = validatePalletForm(palletForm);
+      if (palletError) {
+        newErrors.pallet = palletError;
+      }
+    }
 
     if (!formData.name.trim()) {
       newErrors.name = 'Product name is required';
@@ -476,7 +491,8 @@ export default function EditProductPage() {
           bundle_discount_percentage: formData.bundle_discount_percentage ? parseFloat(formData.bundle_discount_percentage) : 0,
           category_id: formData.category_id || null,
           image_url: formData.image_url || null,
-          data_sheet_url: formData.data_sheet_url || null
+          data_sheet_url: formData.data_sheet_url || null,
+          ...(isSolarPanel && palletPayloadFromForm(palletForm))
         })
       });
 
@@ -669,6 +685,19 @@ export default function EditProductPage() {
                 ))}
               </select>
             </div>
+
+            {isSolarPanel && (
+              <div className="sm:col-span-2">
+                <PalletPricingEditor
+                  value={palletForm}
+                  onChange={(values) => {
+                    setPalletForm(values);
+                    if (errors.pallet) setErrors(prev => ({ ...prev, pallet: '' }));
+                  }}
+                  error={errors.pallet}
+                />
+              </div>
+            )}
 
             {/* Bundle Configuration */}
             <div className="sm:col-span-2">

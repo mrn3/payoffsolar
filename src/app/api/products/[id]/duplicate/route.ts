@@ -46,6 +46,8 @@ export async function POST(
         ? Number(product.tax_percentage)
         : 0,
       shipping_methods: product.shipping_methods || [],
+      pallet_quantity: product.pallet_quantity ?? null,
+      pallet_pricing: product.pallet_pricing ?? null,
       is_bundle: !!product.is_bundle,
       bundle_pricing_type: (product as any).bundle_pricing_type || 'calculated',
       bundle_discount_percentage: product.bundle_discount_percentage !== null && product.bundle_discount_percentage !== undefined

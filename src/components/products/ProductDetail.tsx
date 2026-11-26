@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {useSearchParams} from 'next/navigation';
 import Link from 'next/link';
 import type { ProductDetails } from '@/lib/catalog';
@@ -13,6 +13,9 @@ import {FaArrowLeft, FaImage, FaMinus, FaPlus, FaShoppingCart, FaFilePdf, FaDown
 import toast from 'react-hot-toast';
 import { createTextPreview } from '@/lib/utils/text';
 import { isAndroid, isInAppBrowser } from '@/lib/utils/deviceDetection';
+import {
+  getPalletQuantity, getPalletUnitPrice, resolvePalletPricing, PALLET_SHIPPING_ZONES,
+} from '@/lib/utils/pallet';
 const subscribeToDevice = () => () => {};
 const serverDeviceSnapshot = () => false;
 export default function ProductDetail({ product }: { product: ProductDetails }) {
@@ -20,6 +23,14 @@ export default function ProductDetail({ product }: { product: ProductDetails }) 
   const { addItem, applyAffiliateCode, getDiscountedPrice, state } = useCart();
 
   const [quantity, setQuantity] = useState(1);
+  const [purchaseType, setPurchaseType] = useState<'individual' | 'pallet'>('individual');
+  const [pallets, setPallets] = useState(1);
+
+  const palletQuantity = getPalletQuantity(product, { name: product.category_name, slug: product.category_slug });
+  const palletConfig = useMemo(() => resolvePalletPricing(product.pallet_pricing), [product.pallet_pricing]);
+  const palletUnitPrice = palletQuantity ? getPalletUnitPrice(product.price, palletConfig) : 0;
+  const maxPallets = palletQuantity ? Math.floor((product.quantity_available || 0) / palletQuantity) : 0;
+  const isPalletPurchase = purchaseType === 'pallet' && !!palletQuantity;
   const isAndroidDevice = useSyncExternalStore(subscribeToDevice, isAndroid, serverDeviceSnapshot);
   const isInAppBrowserDetected = useSyncExternalStore(subscribeToDevice, isInAppBrowser, serverDeviceSnapshot);
 
@@ -70,6 +81,28 @@ export default function ProductDetail({ product }: { product: ProductDetails }) 
         toast.error('This product is currently out of stock');
         return;
       }
+      if (isPalletPurchase && palletQuantity) {
+        if (pallets < 1 || pallets > maxPallets) {
+          toast.error(maxPallets === 0
+            ? 'Not enough stock for a full pallet'
+            : `Only ${maxPallets} full pallet${maxPallets === 1 ? '' : 's'} available`);
+          return;
+        }
+        const units = pallets * palletQuantity;
+        addItem({
+          product_id: product.id,
+          product_name: product.name,
+          product_sku: product.sku,
+          product_price: palletUnitPrice,
+          product_regular_price: Number(product.price),
+          product_image_url: product.images?.[0]?.image_url,
+          product_tax_percentage: product.tax_percentage || 0,
+          is_pallet: true,
+          pallet_quantity: palletQuantity,
+        }, units);
+        toast.success(`Added ${pallets} pallet${pallets === 1 ? '' : 's'} (${units} panels) of ${product.name} to cart`);
+        return;
+      }
       if (quantity > availableQuantity) {
         toast.error(`Only ${availableQuantity} items available in stock`);
         return;
@@ -85,6 +118,10 @@ export default function ProductDetail({ product }: { product: ProductDetails }) 
       }, quantity);
       toast.success(`Added ${quantity} ${product.name} to cart`);
     }
+  };
+
+  const handlePalletsChange = (delta: number) => {
+    setPallets(prev => Math.max(1, Math.min(prev + delta, Math.max(1, maxPallets))));
   };
 
   const handleQuantityChange = (delta: number) => {
@@ -146,6 +183,11 @@ export default function ProductDetail({ product }: { product: ProductDetails }) 
                 <p className="text-sm text-gray-500">
                   Quantity Available: {product.quantity_available || 0}
                 </p>
+                {palletQuantity && (
+                  <p className="text-sm text-gray-500">
+                    Pallet Quantity: {palletQuantity} panels per pallet
+                  </p>
+                )}
               </div>
 
               {/* Price */}
@@ -304,6 +346,105 @@ export default function ProductDetail({ product }: { product: ProductDetails }) 
 
               {/* Quantity and Add to Cart */}
               <div className="border-t pt-6">
+                {palletQuantity && (
+                  <fieldset className="mb-4">
+                    <legend className="text-sm font-medium text-gray-700 mb-2">Purchase option</legend>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className={`flex items-start gap-3 border rounded-lg p-3 cursor-pointer ${
+                        purchaseType === 'individual' ? 'border-green-600 bg-green-50' : 'border-gray-300'
+                      }`}>
+                        <input
+                          type="radio"
+                          name="purchaseType"
+                          value="individual"
+                          checked={purchaseType === 'individual'}
+                          onChange={() => setPurchaseType('individual')}
+                          className="mt-1"
+                        />
+                        <span>
+                          <span className="block text-sm font-medium text-gray-900">Individual panels</span>
+                          <span className="block text-sm text-gray-600">{formatPrice(getDiscountedPrice(Number(product.price)))} per panel</span>
+                        </span>
+                      </label>
+                      <label className={`flex items-start gap-3 border rounded-lg p-3 ${
+                        maxPallets === 0 ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                      } ${purchaseType === 'pallet' ? 'border-green-600 bg-green-50' : 'border-gray-300'}`}>
+                        <input
+                          type="radio"
+                          name="purchaseType"
+                          value="pallet"
+                          checked={purchaseType === 'pallet'}
+                          disabled={maxPallets === 0}
+                          onChange={() => setPurchaseType('pallet')}
+                          className="mt-1"
+                        />
+                        <span>
+                          <span className="block text-sm font-medium text-gray-900">
+                            Full pallets ({palletQuantity} panels each)
+                          </span>
+                          <span className="block text-sm text-gray-600">
+                            {formatPrice(getDiscountedPrice(palletUnitPrice))} per panel
+                          </span>
+                          {palletConfig.discount_per_unit > 0 && (
+                            <span className="block text-xs font-medium text-green-700">
+                              Save {formatPrice(palletConfig.discount_per_unit)} per panel
+                            </span>
+                          )}
+                          {maxPallets === 0 && (
+                            <span className="block text-xs text-red-600">Not enough stock for a full pallet</span>
+                          )}
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
+                )}
+
+                {isPalletPurchase && palletQuantity ? (
+                  <div className="mb-4">
+                    <div className="flex items-center space-x-4 mb-2">
+                      <label className="text-sm font-medium text-gray-700">Pallets:</label>
+                      <div className="flex items-center border border-gray-300 rounded-md">
+                        <button
+                          onClick={() => handlePalletsChange(-1)}
+                          className="p-2 text-gray-500 hover:text-gray-700 transition-colors"
+                          disabled={pallets <= 1}
+                          aria-label="Decrease pallets"
+                        >
+                          <FaMinus className="h-3 w-3" />
+                        </button>
+                        <span className="px-4 py-2 text-gray-900 font-medium min-w-[3rem] text-center border-x">
+                          {pallets}
+                        </span>
+                        <button
+                          onClick={() => handlePalletsChange(1)}
+                          className="p-2 text-gray-500 hover:text-gray-700 transition-colors disabled:text-gray-300 disabled:cursor-not-allowed"
+                          disabled={pallets >= maxPallets}
+                          aria-label="Increase pallets"
+                        >
+                          <FaPlus className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <span className="text-sm text-gray-600">
+                        = {pallets * palletQuantity} panels · {formatPrice(getDiscountedPrice(palletUnitPrice) * pallets * palletQuantity)}
+                      </span>
+                    </div>
+                    <div className="bg-gray-50 border border-gray-200 rounded-md p-3 text-sm text-gray-700">
+                      <p className="font-medium text-gray-900 mb-1">Pallet shipping (first pallet)</p>
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+                        {PALLET_SHIPPING_ZONES.map(zone => (
+                          <li key={zone.key} className="flex justify-between">
+                            <span>{zone.label}</span>
+                            <span>{formatPrice(palletConfig.shipping_rates[zone.key])}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-2 text-xs text-gray-600">
+                        Each additional pallet ships for {palletConfig.additional_pallet_percentage}% of the first pallet rate.
+                        Exact shipping is calculated at checkout from your address.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
                 <div className="flex items-center space-x-4 mb-4">
                   <label className="text-sm font-medium text-gray-700">Quantity:</label>
                   <div className="flex items-center border border-gray-300 rounded-md">
@@ -328,6 +469,7 @@ export default function ProductDetail({ product }: { product: ProductDetails }) 
                     </button>
                   </div>
                 </div>
+                )}
 
                 <button
                   onClick={handleAddToCart}
@@ -336,7 +478,9 @@ export default function ProductDetail({ product }: { product: ProductDetails }) 
                 >
                   <FaShoppingCart className="h-4 w-4" />
                   <span>
-                    {(product.quantity_available || 0) === 0 ? 'Out of Stock' : 'Add to Cart'}
+                    {(product.quantity_available || 0) === 0
+                      ? 'Out of Stock'
+                      : isPalletPurchase ? `Add ${pallets} Pallet${pallets === 1 ? '' : 's'} to Cart` : 'Add to Cart'}
                   </span>
                 </button>
               </div>

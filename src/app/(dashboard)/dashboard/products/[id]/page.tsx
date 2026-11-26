@@ -6,6 +6,9 @@ import {Product, ProductImage, ProductCategory, ProductWithImages} from '@/lib/t
 import ImageCarousel from '@/components/ui/ImageCarousel';
 import ProductListingManager from '@/components/listings/ProductListingManager';
 import {FaArrowLeft, FaEdit} from 'react-icons/fa';
+import {
+  getPalletQuantity, getPalletUnitPrice, isSolarPanelCategory, resolvePalletPricing, PALLET_SHIPPING_ZONES,
+} from '@/lib/utils/pallet';
 
 export default function ProductDetailPage() {
   const router = useRouter();
@@ -111,6 +114,10 @@ export default function ProductDetailPage() {
 
   if (!product) return null;
 
+  const isSolarPanel = isSolarPanelCategory(category);
+  const palletQuantity = getPalletQuantity(product, category);
+  const palletPricing = resolvePalletPricing(product.pallet_pricing);
+
   // Prepare images for carousel (combine product_images and legacy image_url)
   const carouselImages = [
     ...productImages.map(img => img.image_url),
@@ -172,6 +179,37 @@ export default function ProductDetailPage() {
                   <div>
                     <dt className="text-sm font-medium text-gray-500">Category</dt>
                     <dd className="text-sm text-gray-900">{category.name}</dd>
+                  </div>
+                )}
+                {isSolarPanel && (
+                  <div>
+                    <dt className="text-sm font-medium text-gray-500">Pallet Quantity</dt>
+                    <dd className="text-sm text-gray-900">
+                      {palletQuantity ? `${palletQuantity} panels per pallet` : 'Not set (full pallet purchases disabled)'}
+                    </dd>
+                  </div>
+                )}
+                {palletQuantity && (
+                  <div>
+                    <dt className="text-sm font-medium text-gray-500">Full Pallet Pricing</dt>
+                    <dd className="text-sm text-gray-900 space-y-1">
+                      <p>
+                        {formatPrice(getPalletUnitPrice(product.price, palletPricing))} per panel
+                        ({formatPrice(palletPricing.discount_per_unit)} off) ·{' '}
+                        {formatPrice(getPalletUnitPrice(product.price, palletPricing) * palletQuantity)} per pallet
+                      </p>
+                      <p className="text-gray-500">
+                        Additional pallets ship at {palletPricing.additional_pallet_percentage}% of the first pallet rate
+                      </p>
+                      <ul className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-6">
+                        {PALLET_SHIPPING_ZONES.map(zone => (
+                          <li key={zone.key} className="flex justify-between">
+                            <span className="text-gray-600">{zone.label}</span>
+                            <span>{formatPrice(palletPricing.shipping_rates[zone.key])}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </dd>
                   </div>
                 )}
                 <div>

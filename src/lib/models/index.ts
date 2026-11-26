@@ -2,6 +2,7 @@ import {getOne, executeSingle, executeQuery, withTransaction} from '../mysql/con
 import type { RowDataPacket } from 'mysql2/promise';
 import { getInvoiceTotals } from '@/lib/invoice-payments';
 import { generateProductSlug } from '@/lib/utils/slug';
+import { normalizePalletPricing, type PalletPricingConfig } from '@/lib/utils/pallet';
 import { cleanPhoneNumber, isValidPhoneNumber } from '@/lib/utils/phone';
 
 // Contact model
@@ -705,6 +706,8 @@ export interface Product {
   slug?: string;
   tax_percentage: number;
   shipping_methods?: ShippingMethod[];
+  pallet_quantity?: number | null;
+  pallet_pricing?: PalletPricingConfig | null;
   is_bundle: boolean;
   bundle_pricing_type: 'calculated' | 'fixed';
   bundle_discount_percentage: number;
@@ -767,6 +770,13 @@ function parseShippingMethods(product: any): Product {
       product.shipping_methods = JSON.parse(product.shipping_methods);
     } catch (e) {
       product.shipping_methods = null;
+    }
+  }
+  if (product.pallet_pricing && typeof product.pallet_pricing === 'string') {
+    try {
+      product.pallet_pricing = JSON.parse(product.pallet_pricing);
+    } catch (e) {
+      product.pallet_pricing = null;
     }
   }
   return product;
@@ -936,7 +946,7 @@ export const ProductModel = {
     const slug = data.slug || generateProductSlug(data.name, data.sku);
 
     await executeSingle(
-      'INSERT INTO products (name, description, price, image_url, data_sheet_url, category_id, sku, slug, tax_percentage, shipping_methods, is_bundle, bundle_pricing_type, bundle_discount_percentage, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO products (name, description, price, image_url, data_sheet_url, category_id, sku, slug, tax_percentage, shipping_methods, pallet_quantity, pallet_pricing, is_bundle, bundle_pricing_type, bundle_discount_percentage, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         data.name,
         data.description,
@@ -948,6 +958,8 @@ export const ProductModel = {
         slug,
         data.tax_percentage || 0,
         data.shipping_methods ? JSON.stringify(data.shipping_methods) : null,
+        data.pallet_quantity || null,
+        data.pallet_pricing ? JSON.stringify(normalizePalletPricing(data.pallet_pricing)) : null,
         data.is_bundle || false,
         data.bundle_pricing_type || 'calculated',
         data.bundle_discount_percentage || 0,
@@ -1005,6 +1017,14 @@ export const ProductModel = {
     if (data.shipping_methods !== undefined) {
       fields.push('shipping_methods = ?');
       values.push(data.shipping_methods ? JSON.stringify(data.shipping_methods) : null);
+    }
+    if (data.pallet_quantity !== undefined) {
+      fields.push('pallet_quantity = ?');
+      values.push(data.pallet_quantity || null);
+    }
+    if (data.pallet_pricing !== undefined) {
+      fields.push('pallet_pricing = ?');
+      values.push(data.pallet_pricing ? JSON.stringify(normalizePalletPricing(data.pallet_pricing)) : null);
     }
     if (data.is_bundle !== undefined) {
       fields.push('is_bundle = ?');
@@ -2147,6 +2167,9 @@ export interface CartItem {
   product_image_url?: string;
   product_tax_percentage: number;
   quantity: number;
+  is_pallet?: boolean;
+  pallet_quantity?: number;
+  product_regular_price?: number;
 }
 
 // Helper function to build ORDER BY clause for orders

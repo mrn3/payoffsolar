@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import stripe, { formatAmountForStripe } from '@/lib/stripe';
-import { AffiliateCodeModel, ProductModel, type AffiliateCode, type CartItem } from '@/lib/models';
+import { AffiliateCodeModel, ProductCategoryModel, ProductModel, type AffiliateCode, type CartItem } from '@/lib/models';
+import { getPalletQuantity, getPalletUnitPrice, resolvePalletPricing } from '@/lib/utils/pallet';
 
 const cartItemsSchema = z.array(z.object({
   product_id: z.string().min(1),
   quantity: z.number().int().positive().safe(),
+  is_pallet: z.boolean().optional(),
 })).nonempty();
 
 export async function POST(request: NextRequest) {
@@ -47,6 +49,29 @@ export async function POST(request: NextRequest) {
       const taxPercentage = Number(product.tax_percentage ?? 0);
       if (product.price === null || !Number.isFinite(price) || price < 0 || !Number.isFinite(taxPercentage) || taxPercentage < 0) {
         throw new Error(`Invalid catalog pricing for product ${product.id}`);
+      }
+
+      if (item.is_pallet) {
+        const category = product.category_id ? await ProductCategoryModel.getById(product.category_id) : null;
+        const palletQuantity = getPalletQuantity(product, category);
+        if (!palletQuantity || item.quantity % palletQuantity !== 0) {
+          return NextResponse.json(
+            { error: `Full pallet pricing for ${product.name} has changed. Please remove it from your cart and add it again.` },
+            { status: 400 }
+          );
+        }
+        currentItems.push({
+          product_id: product.id,
+          product_name: product.name,
+          product_sku: product.sku,
+          product_price: getPalletUnitPrice(price, resolvePalletPricing(product.pallet_pricing)),
+          product_regular_price: price,
+          product_tax_percentage: taxPercentage,
+          quantity: item.quantity,
+          is_pallet: true,
+          pallet_quantity: palletQuantity,
+        });
+        continue;
       }
 
       currentItems.push({

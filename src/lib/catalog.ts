@@ -7,6 +7,7 @@ import type { Product, ProductImage, ProductBundleItemWithProduct } from '@/lib/
 
 export interface ProductDetails extends Product {
   category_name?: string;
+  category_slug?: string;
   images: ProductImage[];
   quantity_available: number;
   bundle_items?: ProductBundleItemWithProduct[];
@@ -28,6 +29,7 @@ export const getProduct = cache(async (value: string, by: 'slug' | 'id' = 'slug'
     ...product,
     images,
     category_name: category?.name,
+    category_slug: category?.slug,
     quantity_available: quantity,
     bundle_items: bundleItems,
   };

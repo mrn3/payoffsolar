@@ -7,6 +7,10 @@ import PDFUpload from '@/components/ui/PDFUpload';
 import RichTextEditor from '@/components/ui/RichTextEditor';
 import { FaArrowLeft } from 'react-icons/fa';
 import { ProductImage, ProductCategory } from '@/lib/types';
+import PalletPricingEditor, {
+  palletFormFromProduct, palletPayloadFromForm, validatePalletForm, type PalletFormValues,
+} from '@/components/products/PalletPricingEditor';
+import { isSolarPanelCategory } from '@/lib/utils/pallet';
 
 export default function NewProductPage() {
   const router = useRouter();
@@ -25,6 +29,7 @@ export default function NewProductPage() {
     is_active: true
   });
   const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [palletForm, setPalletForm] = useState<PalletFormValues>(() => palletFormFromProduct(null));
   const [uploadedImages, setUploadedImages] = useState<ProductImage[]>([]);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -74,8 +79,17 @@ export default function NewProductPage() {
     setFormData(prev => ({ ...prev, data_sheet_url: '' }));
   };
 
+  const isSolarPanel = isSolarPanelCategory(categories.find(category => category.id === formData.category_id));
+
   const validateForm = () => {
     const newErrors: Record<string, string> = {};
+
+    if (isSolarPanel) {
+      const palletError = validatePalletForm(palletForm);
+      if (palletError) {
+        newErrors.pallet = palletError;
+      }
+    }
 
     if (!formData.name.trim()) {
       newErrors.name = 'Product name is required';
@@ -212,7 +226,8 @@ export default function NewProductPage() {
           bundle_discount_percentage: formData.bundle_discount_percentage ? parseFloat(formData.bundle_discount_percentage) : 0,
           category_id: formData.category_id || null,
           image_url: formData.image_url || null,
-          data_sheet_url: formData.data_sheet_url || null
+          data_sheet_url: formData.data_sheet_url || null,
+          ...(isSolarPanel && palletPayloadFromForm(palletForm))
         })
       });
 
@@ -371,6 +386,19 @@ export default function NewProductPage() {
                 ))}
               </select>
             </div>
+
+            {isSolarPanel && (
+              <div className="sm:col-span-2">
+                <PalletPricingEditor
+                  value={palletForm}
+                  onChange={(values) => {
+                    setPalletForm(values);
+                    if (errors.pallet) setErrors(prev => ({ ...prev, pallet: '' }));
+                  }}
+                  error={errors.pallet}
+                />
+              </div>
+            )}
 
             {/* Bundle Configuration */}
             <div className="sm:col-span-2">

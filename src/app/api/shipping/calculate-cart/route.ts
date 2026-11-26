@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ShippingService } from '@/lib/services/shipping';
+import { ShippingService, ShippingInputError } from '@/lib/services/shipping';
 
 export async function POST(request: NextRequest) {
   try {
@@ -32,8 +32,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const cartItems = items.map((item: { productId: string; quantity: number; isPallet?: boolean }) => ({
+      productId: String(item.productId),
+      quantity: Number(item.quantity),
+      isPallet: item.isPallet === true,
+    }));
+
     // Calculate shipping for the cart
-    const result = await ShippingService.calculateCartShipping(items, shippingAddress ? {
+    const result = await ShippingService.calculateCartShipping(cartItems, shippingAddress ? {
       address: shippingAddress.address,
       city: shippingAddress.city,
       state: shippingAddress.state,
@@ -44,6 +50,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result);
 
   } catch (error) {
+    if (error instanceof ShippingInputError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error('Error calculating cart shipping:', error);
     return NextResponse.json(
       { error: 'Internal server error' },

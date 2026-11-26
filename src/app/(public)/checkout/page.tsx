@@ -11,6 +11,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements } from '@stripe/react-stripe-js';
 import { STRIPE_CONFIG } from '@/lib/stripe';
 import PaymentForm from '@/components/checkout/PaymentForm';
+import { describePalletLine, getCartItemKey } from '@/lib/utils/pallet';
 // Removed direct import of ShippingService to avoid client-side Node.js module issues
 
 interface CheckoutFormData {
@@ -47,6 +48,8 @@ export default function CheckoutPage() {
   const [shippingMethods, setShippingMethods] = useState<Array<{
     name: string;
     cost: number;
+    type?: string;
+    palletShippingCost?: number;
     estimatedDays?: number;
     warehouses?: Array<{
       id: string;
@@ -60,6 +63,17 @@ export default function CheckoutPage() {
   const [shippingCost, setShippingCost] = useState(0);
   const [loadingShipping, setLoadingShipping] = useState(false);
   const [selectedWarehouse, setSelectedWarehouse] = useState<string>('');
+  const [shippingError, setShippingError] = useState<string | null>(null);
+  const [palletShipping, setPalletShipping] = useState<{
+    zoneLabel?: string;
+    totalCost: number;
+    error?: string;
+    lines: Array<{ productId: string; productName: string; pallets: number; firstPalletCost: number; additionalPalletCost: number; cost: number }>;
+  } | null>(null);
+  const hasPalletItems = state.items.some(item => item.is_pallet);
+  const selectedShippingMethod = shippingMethods.find(method =>
+    method.name.toLowerCase().replace(/\s+/g, '-') === formData.shippingMethod
+  ) || shippingMethods[0];
 
   // Track begin checkout event when page loads
   useEffect(() => {
@@ -83,9 +97,11 @@ export default function CheckoutPage() {
   // Calculate shipping when address changes
   useEffect(() => {
     const calculateShippingCosts = async () => {
+      setShippingError(null);
       if (state.items.length === 0) {
         setShippingMethods([]);
         setShippingCost(0);
+        setPalletShipping(null);
         return;
       }
 
@@ -100,6 +116,7 @@ export default function CheckoutPage() {
       if (!hasLocalPickupOptions && (!formData.address || !formData.city || !formData.state || !formData.zip)) {
         setShippingMethods([]);
         setShippingCost(0);
+        setPalletShipping(null);
         return;
       }
 
@@ -107,7 +124,8 @@ export default function CheckoutPage() {
       try {
         const cartItems = state.items.map(item => ({
           productId: item.product_id,
-          quantity: item.quantity
+          quantity: item.quantity,
+          isPallet: !!item.is_pallet
         }));
 
         const shippingAddress = formData.address && formData.city && formData.state && formData.zip ? {
@@ -130,11 +148,13 @@ export default function CheckoutPage() {
         });
 
         if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
+          const errorData = await response.json().catch(() => null);
+          throw new Error(errorData?.error || `HTTP error! status: ${response.status}`);
         }
 
         const result = await response.json();
         setShippingMethods(result.methods);
+        setPalletShipping(result.palletShipping || null);
 
         // Set the cost of the selected method or the cheapest one
         const selectedMethod = result.methods.find(m =>
@@ -145,6 +165,16 @@ export default function CheckoutPage() {
 
       } catch (error) {
         console.error('Error calculating shipping:', error);
+        // Pallet freight can't be estimated from the per-product fallbacks below
+        if (state.items.some(item => item.is_pallet)) {
+          setShippingMethods([]);
+          setShippingCost(0);
+          setPalletShipping(null);
+          setShippingError(error instanceof Error && !error.message.startsWith('HTTP error')
+            ? error.message
+            : 'Unable to calculate pallet shipping right now. Please try again.');
+          return;
+        }
         // Try to get shipping methods from products directly as fallback
         try {
           const fallbackMethods = [];
@@ -570,6 +600,11 @@ export default function CheckoutPage() {
                             </span>
                             <span className="font-medium text-gray-900">{formatPrice(method.cost)}</span>
                           </label>
+                          {!!method.palletShippingCost && method.type !== 'pallet_freight' && (
+                            <p className="mt-1 ml-6 text-xs text-gray-600">
+                              Includes {formatPrice(method.palletShippingCost)} pallet freight
+                            </p>
+                          )}
 
                           {/* Warehouse selection for local pickup */}
                           {isLocalPickup && isSelected && (
@@ -611,9 +646,36 @@ export default function CheckoutPage() {
                       );
                     })}
                   </div>
+                ) : shippingError || palletShipping?.error ? (
+                  <div role="alert" className="text-red-600 text-sm">
+                    {shippingError || palletShipping?.error}
+                  </div>
                 ) : (
                   <div className="text-gray-500 text-sm">
                     Enter your shipping address to see available shipping options.
+                  </div>
+                )}
+
+                {!loadingShipping && hasPalletItems && palletShipping && palletShipping.lines.length > 0 && !!selectedShippingMethod?.palletShippingCost && (
+                  <div className="mt-4 bg-gray-50 border border-gray-200 rounded-md p-3 text-sm text-gray-700">
+                    <p className="font-medium text-gray-900">
+                      Pallet freight{palletShipping.zoneLabel ? ` · ${palletShipping.zoneLabel}` : ''}
+                    </p>
+                    <ul className="mt-1 space-y-1">
+                      {palletShipping.lines.map(line => (
+                        <li key={line.productId} className="flex justify-between gap-4">
+                          <span>
+                            {line.productName}: {line.pallets} pallet{line.pallets === 1 ? '' : 's'}
+                            {line.pallets > 1 && (
+                              <span className="text-gray-500">
+                                {' '}({formatPrice(line.firstPalletCost)} + {line.pallets - 1} × {formatPrice(line.additionalPalletCost)})
+                              </span>
+                            )}
+                          </span>
+                          <span>{formatPrice(line.cost)}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </div>
@@ -643,7 +705,7 @@ export default function CheckoutPage() {
             {/* Cart Items */}
             <div className="space-y-4 mb-6">
               {state.items.map((item) => (
-                <div key={item.product_id} className="flex items-center space-x-3">
+                <div key={getCartItemKey(item)} className="flex items-center space-x-3">
                   <div className="flex-shrink-0 w-12 h-12 bg-gray-200 rounded-md overflow-hidden">
                     {item.product_image_url ? (
                       <img
@@ -661,7 +723,9 @@ export default function CheckoutPage() {
                     <p className="text-sm font-medium text-gray-900 truncate">
                       {item.product_name}
                     </p>
-                    <p className="text-xs text-gray-500">Qty: {item.quantity}</p>
+                    <p className="text-xs text-gray-500">
+                      {item.is_pallet ? `Full pallet · ${describePalletLine(item)}` : `Qty: ${item.quantity}`}
+                    </p>
                   </div>
                   <div className="text-right">
                     {state.affiliateCode ? (

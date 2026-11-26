@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useReducer, useEffect, useCallback } from 'react';
 import { CartItem, AffiliateCode } from '@/lib/types';
 import { trackAddToCart, trackRemoveFromCart, formatGAItem } from '@/components/GoogleAnalytics';
+import { getCartItemKey } from '@/lib/utils/pallet';
 
 interface CartState {
   items: CartItem[];
@@ -10,12 +11,13 @@ interface CartState {
   affiliateCode?: AffiliateCode;
 }
 
-type CartItemPricing = Pick<CartItem, 'product_id' | 'product_price' | 'product_tax_percentage'>;
+type CartItemPricing = Pick<CartItem, 'product_id' | 'product_price' | 'product_tax_percentage' | 'is_pallet' | 'product_regular_price'>;
 
+// Cart lines are identified by getCartItemKey(): the product ID, suffixed for full-pallet lines
 type CartAction =
   | { type: 'ADD_ITEM'; payload: CartItem }
-  | { type: 'REMOVE_ITEM'; payload: string } // product_id
-  | { type: 'UPDATE_QUANTITY'; payload: { product_id: string; quantity: number } }
+  | { type: 'REMOVE_ITEM'; payload: string } // cart line key
+  | { type: 'UPDATE_QUANTITY'; payload: { key: string; quantity: number } }
   | { type: 'UPDATE_ITEM_PRICES'; payload: CartItemPricing[] }
   | { type: 'CLEAR_CART' }
   | { type: 'TOGGLE_CART' }
@@ -29,8 +31,8 @@ type CartAction =
 interface CartContextType {
   state: CartState;
   addItem: (item: Omit<CartItem, 'quantity'>, quantity?: number) => void;
-  removeItem: (productId: string) => void;
-  updateQuantity: (productId: string, quantity: number) => void;
+  removeItem: (key: string) => void;
+  updateQuantity: (key: string, quantity: number) => void;
   updateItemPrices: (items: CartItemPricing[]) => void;
   clearCart: () => void;
   toggleCart: () => void;
@@ -51,7 +53,7 @@ const cartReducer = (state: CartState, action: CartAction): CartState => {
   switch (action.type) {
     case 'ADD_ITEM': {
       const existingItemIndex = state.items.findIndex(
-        item => item.product_id === action.payload.product_id
+        item => getCartItemKey(item) === getCartItemKey(action.payload)
       );
 
       if (existingItemIndex >= 0) {
@@ -72,19 +74,19 @@ const cartReducer = (state: CartState, action: CartAction): CartState => {
     case 'REMOVE_ITEM':
       return {
         ...state,
-        items: state.items.filter(item => item.product_id !== action.payload)
+        items: state.items.filter(item => getCartItemKey(item) !== action.payload)
       };
 
     case 'UPDATE_QUANTITY': {
       if (action.payload.quantity <= 0) {
         return {
           ...state,
-          items: state.items.filter(item => item.product_id !== action.payload.product_id)
+          items: state.items.filter(item => getCartItemKey(item) !== action.payload.key)
         };
       }
 
       const updatedItems = state.items.map(item =>
-        item.product_id === action.payload.product_id
+        getCartItemKey(item) === action.payload.key
           ? { ...item, quantity: action.payload.quantity }
           : item
       );
@@ -92,13 +94,14 @@ const cartReducer = (state: CartState, action: CartAction): CartState => {
     }
 
     case 'UPDATE_ITEM_PRICES': {
-      const prices = new Map(action.payload.map(item => [item.product_id, item]));
+      const prices = new Map(action.payload.map(item => [getCartItemKey(item), item]));
       let changed = false;
       const items = state.items.map(item => {
-        const pricing = prices.get(item.product_id);
+        const pricing = prices.get(getCartItemKey(item));
         if (!pricing || (
           item.product_price === pricing.product_price &&
-          item.product_tax_percentage === pricing.product_tax_percentage
+          item.product_tax_percentage === pricing.product_tax_percentage &&
+          (pricing.product_regular_price === undefined || item.product_regular_price === pricing.product_regular_price)
         )) {
           return item;
         }
@@ -107,6 +110,7 @@ const cartReducer = (state: CartState, action: CartAction): CartState => {
           ...item,
           product_price: pricing.product_price,
           product_tax_percentage: pricing.product_tax_percentage,
+          ...(pricing.product_regular_price !== undefined && { product_regular_price: pricing.product_regular_price }),
         };
       });
       return changed ? { ...state, items } : state;
@@ -214,11 +218,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const removeItem = (productId: string) => {
+  const removeItem = (key: string) => {
     // Find the item being removed for tracking
-    const itemToRemove = state.items.find(item => item.product_id === productId);
+    const itemToRemove = state.items.find(item => getCartItemKey(item) === key);
 
-    dispatch({ type: 'REMOVE_ITEM', payload: productId });
+    dispatch({ type: 'REMOVE_ITEM', payload: key });
 
     // Track remove from cart event
     if (itemToRemove) {
@@ -238,8 +242,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const updateQuantity = (productId: string, quantity: number) => {
-    dispatch({ type: 'UPDATE_QUANTITY', payload: { product_id: productId, quantity } });
+  const updateQuantity = (key: string, quantity: number) => {
+    dispatch({ type: 'UPDATE_QUANTITY', payload: { key, quantity } });
   };
 
   const updateItemPrices = useCallback((items: CartItemPricing[]) => {

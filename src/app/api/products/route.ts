@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { validatePalletSettings } from '@/lib/utils/pallet';
 import { ProductModel } from '@/lib/models';
 import { requireAuth , isAdmin} from '@/lib/auth';
 
@@ -106,6 +107,11 @@ export async function POST(request: NextRequest) {
         error: 'A product with this SKU already exists' }, { status: 400 });
     }
 
+    const palletErrors = validatePalletSettings(data.pallet_quantity, data.pallet_pricing);
+    if (palletErrors.length > 0) {
+      return NextResponse.json({ error: palletErrors[0] }, { status: 400 });
+    }
+
     // Validate tax percentage if provided
     if (data.tax_percentage !== undefined && data.tax_percentage !== null) {
       const taxPercentage = parseFloat(data.tax_percentage);
@@ -136,6 +142,8 @@ export async function POST(request: NextRequest) {
       sku: data.sku,
       slug: data.slug,
       shipping_methods: data.shipping_methods || [],
+      pallet_quantity: data.pallet_quantity === undefined || data.pallet_quantity === null || data.pallet_quantity === '' ? null : Number(data.pallet_quantity),
+      pallet_pricing: data.pallet_pricing || null,
       is_bundle: data.is_bundle || false,
       bundle_pricing_type: data.bundle_pricing_type || 'calculated',
       bundle_discount_percentage: data.bundle_discount_percentage !== undefined ? parseFloat(data.bundle_discount_percentage) : 0,

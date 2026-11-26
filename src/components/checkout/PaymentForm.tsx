@@ -7,6 +7,7 @@ import { trackPurchase, formatGAItem } from '@/components/GoogleAnalytics';
 import toast from 'react-hot-toast';
 import { FaSpinner, FaLock } from 'react-icons/fa';
 import type { AffiliateCode, CartItem, Product } from '@/lib/types';
+import { getPalletQuantity, getPalletUnitPrice, resolvePalletPricing } from '@/lib/utils/pallet';
 
 interface PaymentFormProps {
   customerInfo: {
@@ -66,11 +67,24 @@ export default function PaymentForm({ customerInfo, shippingMethod, shippingCost
               ? 'An item in your cart is no longer available. Please review your cart.'
               : 'Unable to check current prices. Please retry before paying.');
           }
-          const { product }: { product: Product } = await response.json();
+          const { product }: { product: Product & { category_name?: string; category_slug?: string } } = await response.json();
           const price = Number(product.price);
           const taxPercentage = Number(product.tax_percentage ?? 0);
           if (product.price === null || !Number.isFinite(price) || price < 0 || !Number.isFinite(taxPercentage) || taxPercentage < 0) {
             throw new Error('Unable to check current prices. Please retry before paying.');
+          }
+          if (item.is_pallet) {
+            const palletQuantity = getPalletQuantity(product, { name: product.category_name, slug: product.category_slug });
+            if (!palletQuantity || item.quantity % palletQuantity !== 0) {
+              throw new Error(`Full pallet pricing for ${product.name} has changed. Please remove it from your cart and add it again.`);
+            }
+            return {
+              product_id: item.product_id,
+              is_pallet: true,
+              product_price: getPalletUnitPrice(price, resolvePalletPricing(product.pallet_pricing)),
+              product_regular_price: price,
+              product_tax_percentage: taxPercentage,
+            };
           }
           return {
             product_id: item.product_id,

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCart } from '@/contexts/CartContext';
 import {FaImage, FaMinus, FaPlus, FaTimes, FaTrash, FaTag} from 'react-icons/fa';
 import AffiliateCodeInput from './AffiliateCodeInput';
+import { describePalletLine, getCartItemKey, getCartItemStep } from '@/lib/utils/pallet';
 
 export default function CartSidebar() {
   const { state, removeItem, updateQuantity, closeCart, getTotalPrice, getTotalDiscount, getDiscountedPrice } = useCart();
@@ -57,7 +58,7 @@ export default function CartSidebar() {
           ) : (
             <div className="space-y-4">
               {state.items.map((item) => (
-                <div key={item.product_id} className="flex items-center space-x-3 bg-gray-50 p-3 rounded-lg">
+                <div key={getCartItemKey(item)} className="flex items-center space-x-3 bg-gray-50 p-3 rounded-lg">
                   {/* Product Image */}
                   <div className="flex-shrink-0 w-16 h-16 bg-gray-200 rounded-md overflow-hidden">
                     {item.product_image_url ? (
@@ -79,6 +80,9 @@ export default function CartSidebar() {
                       {item.product_name}
                     </h3>
                     <p className="text-xs text-gray-500">SKU: {item.product_sku}</p>
+                    {item.is_pallet && (
+                      <p className="text-xs font-medium text-green-700">Full pallet · {describePalletLine(item)}</p>
+                    )}
                     <div>
                       {state.affiliateCode ? (
                         <div>
@@ -100,7 +104,7 @@ export default function CartSidebar() {
                   {/* Quantity Controls */}
                   <div className="flex items-center space-x-2">
                     <button
-                      onClick={() => updateQuantity(item.product_id, item.quantity - 1)}
+                      onClick={() => updateQuantity(getCartItemKey(item), item.quantity - getCartItemStep(item))}
                       className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
                       aria-label="Decrease quantity"
                     >
@@ -110,7 +114,7 @@ export default function CartSidebar() {
                       {item.quantity}
                     </span>
                     <button
-                      onClick={() => updateQuantity(item.product_id, item.quantity + 1)}
+                      onClick={() => updateQuantity(getCartItemKey(item), item.quantity + getCartItemStep(item))}
                       className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
                       aria-label="Increase quantity"
                     >
@@ -120,7 +124,7 @@ export default function CartSidebar() {
 
                   {/* Remove Button */}
                   <button
-                    onClick={() => removeItem(item.product_id)}
+                    onClick={() => removeItem(getCartItemKey(item))}
                     className="p-1 text-red-400 hover:text-red-600 transition-colors"
                     aria-label="Remove item"
                   >
