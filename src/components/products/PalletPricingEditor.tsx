@@ -183,8 +183,8 @@ export default function PalletPricingEditor({ value, onChange, error }: PalletPr
           ))}
         </div>
         <p className="mt-2 text-xs text-gray-500">
-          Zones are checked in order: Salt Lake County (by ZIP), distance from Salt Lake County, Utah, Florida,
-          then which side of the Mississippi River the address is on.
+          Zones are checked in order: Hawaii and Alaska, Salt Lake County (by ZIP), distance from Salt Lake County,
+          Utah, Florida, then which side of the Mississippi River the address is on.
         </p>
       </div>
 

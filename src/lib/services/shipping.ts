@@ -204,7 +204,7 @@ export class ShippingService {
         : null;
       zone = determinePalletShippingZone(shippingAddress, coords);
       if (!zone) {
-        error = 'Pallet delivery is only available within the contiguous United States';
+        error = 'Pallet delivery is not available to this address';
       }
     }
 

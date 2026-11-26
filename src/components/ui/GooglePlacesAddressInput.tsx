@@ -51,6 +51,8 @@ interface AddressParts {
 interface GooglePlacesAddressInputProps {
   onAddressSelect: (parts: AddressParts) => void;
   className?: string;
+  placeholder?: string;
+  ariaLabel?: string;
 }
 
 const GOOGLE_PLACES_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_PLACES_API_KEY;
@@ -58,6 +60,8 @@ const GOOGLE_PLACES_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_PLACES_API_KEY;
 export default function GooglePlacesAddressInput({
   onAddressSelect,
   className = "",
+  placeholder = "Start typing an address, city, or state...",
+  ariaLabel,
 }: GooglePlacesAddressInputProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const onAddressSelectRef = useRef(onAddressSelect);
@@ -166,7 +170,8 @@ export default function GooglePlacesAddressInput({
 	    <input
 	      type="text"
 	      ref={inputRef}
-	      placeholder="Start typing an address, city, or state..."
+	      placeholder={placeholder}
+	      aria-label={ariaLabel}
 	      className={className}
 	    />
 	  );

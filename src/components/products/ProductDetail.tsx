@@ -7,6 +7,7 @@ import type { ProductDetails } from '@/lib/catalog';
 import ImageCarousel from '@/components/ui/ImageCarousel';
 import Breadcrumb from '@/components/ui/Breadcrumb';
 import RelatedProducts from '@/components/products/RelatedProducts';
+import ShippingEstimator from '@/components/products/ShippingEstimator';
 import { useCart } from '@/contexts/CartContext';
 import { trackViewItem, formatGAItem } from '@/components/GoogleAnalytics';
 import {FaArrowLeft, FaImage, FaMinus, FaPlus, FaShoppingCart, FaFilePdf, FaDownload, FaTag, FaBox} from 'react-icons/fa';
@@ -18,6 +19,7 @@ import {
 } from '@/lib/utils/pallet';
 const subscribeToDevice = () => () => {};
 const serverDeviceSnapshot = () => false;
+const clientSnapshot = () => true;
 export default function ProductDetail({ product }: { product: ProductDetails }) {
   const searchParams = useSearchParams();
   const { addItem, applyAffiliateCode, getDiscountedPrice, state } = useCart();
@@ -33,6 +35,7 @@ export default function ProductDetail({ product }: { product: ProductDetails }) 
   const isPalletPurchase = purchaseType === 'pallet' && !!palletQuantity;
   const isAndroidDevice = useSyncExternalStore(subscribeToDevice, isAndroid, serverDeviceSnapshot);
   const isInAppBrowserDetected = useSyncExternalStore(subscribeToDevice, isInAppBrowser, serverDeviceSnapshot);
+  const isClient = useSyncExternalStore(subscribeToDevice, clientSnapshot, serverDeviceSnapshot);
 
   useEffect(() => {
     const gaItem = formatGAItem({
@@ -483,6 +486,15 @@ export default function ProductDetail({ product }: { product: ProductDetails }) 
                       : isPalletPurchase ? `Add ${pallets} Pallet${pallets === 1 ? '' : 's'} to Cart` : 'Add to Cart'}
                   </span>
                 </button>
+
+                {/* Rendered client-side only because it restores the saved location from storage */}
+                {isClient && (product.quantity_available || 0) > 0 && (
+                  <ShippingEstimator
+                    productId={product.id}
+                    quantity={isPalletPurchase && palletQuantity ? pallets * palletQuantity : quantity}
+                    isPallet={isPalletPurchase}
+                  />
+                )}
               </div>
             </div>
           </div>

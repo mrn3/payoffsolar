@@ -9,6 +9,11 @@ const { addItem } = vi.hoisted(() => ({ addItem: vi.fn() }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/components/ui/ImageCarousel', () => ({ default: () => null }));
 vi.mock('@/components/products/RelatedProducts', () => ({ default: () => null }));
+vi.mock('@/components/products/ShippingEstimator', () => ({
+  default: (props: { quantity: number; isPallet: boolean }) => (
+    <output data-testid="estimator">{JSON.stringify(props)}</output>
+  ),
+}));
 vi.mock('@/components/GoogleAnalytics', () => ({ trackViewItem: vi.fn(), formatGAItem: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/contexts/CartContext', () => ({
@@ -45,6 +50,7 @@ describe('product page pallet purchasing', () => {
     await userEvent.click(screen.getByRole('radio', { name: /Full pallets/ }));
     expect(screen.getByText('Florida')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Increase pallets' }));
+    expect(JSON.parse(screen.getByTestId('estimator').textContent!)).toMatchObject({ quantity: 62, isPallet: true });
     await userEvent.click(screen.getByRole('button', { name: 'Add 2 Pallets to Cart' }));
 
     expect(addItem).toHaveBeenCalledWith(expect.objectContaining({

@@ -27,12 +27,23 @@ describe('pallet shipping zones', () => {
     ['Minneapolis, MN (west bank)', { state: 'MN', zip: '55401' }, { lat: 44.98, lon: -93.265 }, 'west_of_mississippi'],
     ['Slidell, LA', { state: 'LA', zip: '70458' }, { lat: 30.275, lon: -89.781 }, 'east_of_mississippi'],
     ['Shreveport, LA', { state: 'LA', zip: '71101' }, { lat: 32.525, lon: -93.75 }, 'west_of_mississippi'],
+    ['Hawaii', { state: 'HI', zip: '96813' }, null, 'hawaii'],
+    ['Alaska', { state: 'Alaska', zip: '99501' }, null, 'alaska'],
+    ['ZIP only (Salt Lake City)', { zip: '84101' }, null, 'salt_lake_county'],
+    ['ZIP only (Tampa)', { zip: '33602' }, null, 'florida'],
+    ['ZIP only (Honolulu)', { zip: '96813' }, null, 'hawaii'],
+    ['ZIP only (Anchorage)', { zip: '99501-1234' }, null, 'alaska'],
   ] as const)('%s', (_label, address, coords, zone) => {
     expect(determinePalletShippingZone(address, coords)).toBe(zone);
   });
 
-  it.each(['AK', 'HI', 'PR', 'XX', ''])('does not offer pallet delivery to %j', (state) => {
-    expect(determinePalletShippingZone({ state, zip: '99501' }, null)).toBeNull();
+  it.each([
+    [{ state: 'PR', zip: '00901' }],
+    [{ zip: '00901' }],
+    [{ state: 'XX', zip: '' }],
+    [{ state: '', zip: '123' }],
+  ])('does not offer pallet delivery to %j', (address) => {
+    expect(determinePalletShippingZone(address, null)).toBeNull();
   });
 });
 

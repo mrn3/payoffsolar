@@ -12,6 +12,7 @@ import { Elements } from '@stripe/react-stripe-js';
 import { STRIPE_CONFIG } from '@/lib/stripe';
 import PaymentForm from '@/components/checkout/PaymentForm';
 import { describePalletLine, getCartItemKey } from '@/lib/utils/pallet';
+import { clearCheckoutForm, restoreCheckoutForm, saveCheckoutForm } from '@/lib/utils/checkoutStorage';
 // Removed direct import of ShippingService to avoid client-side Node.js module issues
 
 interface CheckoutFormData {
@@ -28,22 +29,27 @@ interface CheckoutFormData {
   selectedWarehouse?: string;
 }
 
+const EMPTY_CHECKOUT_FORM: CheckoutFormData = {
+  email: '',
+  firstName: '',
+  lastName: '',
+  phone: '',
+  address: '',
+  city: '',
+  state: '',
+  zip: '',
+  shippingMethod: 'standard',
+};
+
 // Initialize Stripe
 const stripePromise = loadStripe(STRIPE_CONFIG.publishableKey);
 
 export default function CheckoutPage() {
   const { state, getTotalPrice, getTotalDiscount, getTotalTax } = useCart();
-  const [formData, setFormData] = useState<CheckoutFormData>({
-    email: '',
-    firstName: '',
-    lastName: '',
-    phone: '',
-    address: '',
-    city: '',
-    state: '',
-    zip: '',
-    shippingMethod: 'standard',
-  });
+  // Restores what the customer already entered (e.g. after using the back button) and the
+  // city/state/ZIP from a product-page shipping estimate. The form only renders once the
+  // cart has loaded on the client, so restoring from storage here can't cause a hydration mismatch.
+  const [formData, setFormData] = useState<CheckoutFormData>(() => restoreCheckoutForm(EMPTY_CHECKOUT_FORM));
 
   const [shippingMethods, setShippingMethods] = useState<Array<{
     name: string;
@@ -62,7 +68,7 @@ export default function CheckoutPage() {
   }>>([]);
   const [shippingCost, setShippingCost] = useState(0);
   const [loadingShipping, setLoadingShipping] = useState(false);
-  const [selectedWarehouse, setSelectedWarehouse] = useState<string>('');
+  const [selectedWarehouse, setSelectedWarehouse] = useState<string>(() => formData.selectedWarehouse || '');
   const [shippingError, setShippingError] = useState<string | null>(null);
   const [palletShipping, setPalletShipping] = useState<{
     zoneLabel?: string;
@@ -74,6 +80,10 @@ export default function CheckoutPage() {
   const selectedShippingMethod = shippingMethods.find(method =>
     method.name.toLowerCase().replace(/\s+/g, '-') === formData.shippingMethod
   ) || shippingMethods[0];
+
+  useEffect(() => {
+    saveCheckoutForm({ ...formData, selectedWarehouse });
+  }, [formData, selectedWarehouse]);
 
   // Track begin checkout event when page loads
   useEffect(() => {
@@ -356,6 +366,7 @@ export default function CheckoutPage() {
   };
 
   const handlePaymentSuccess = (paymentIntentId: string) => {
+    clearCheckoutForm();
     // Redirect to success page
     window.location.href = `/checkout/success?payment_intent=${paymentIntentId}`;
   };

@@ -76,10 +76,10 @@ describe('cart shipping with full pallets', () => {
   it('only offers pickup when pallet delivery is unavailable', async () => {
     const result = await ShippingService.calculateCartShipping(
       [{ productId: 'panel', quantity: 31, isPallet: true }],
-      address('AK', '99501')
+      address('PR', '00901')
     );
 
-    expect(result.palletShipping?.error).toMatch(/contiguous/);
+    expect(result.palletShipping?.error).toMatch(/not available/);
     expect(result.methods.map(m => m.name)).toEqual(['Warehouse Pickup']);
   });
 
