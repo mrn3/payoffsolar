@@ -267,20 +267,23 @@ Please provide me with a detailed quote and next steps for installation.`;
               </div>
               <h3 className="text-xl font-bold mb-2">Warehouse</h3>
               <p className="text-gray-600">
-                8224 S Industry Way
+                American Warehouse Services
               </p>
               <p className="text-gray-600">
-                Suite 300
+                906 South 4400 West
+              </p>
+              <p className="text-gray-600">
+                Suite 290
               </p>
               <p className="text-gray-600 mt-1">
-                West Jordan, UT 84088
+                Salt Lake City, UT 84104
               </p>
               <p className="text-gray-600 mt-1">
-                Monday - Friday: 8am - 2:45pm (requires appointment)
+                Monday - Friday: 8:00 AM - 4:00 PM (requires appointment with 2 hours notice)
               </p>
               <div className="mt-2 flex items-center justify-center gap-3">
                 <a
-                  href="https://maps.app.goo.gl/SARyCDQkKTbcmBvd9"
+                  href="https://maps.app.goo.gl/a6qoowQEs1mwfU3K9"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 rounded-full border border-green-600 px-3 py-1 text-green-600 hover:bg-green-50 text-sm"

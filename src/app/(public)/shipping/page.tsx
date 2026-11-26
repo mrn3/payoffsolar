@@ -31,10 +31,12 @@ export default function ShippingReturnsPage() {
                 <p className="text-gray-700 text-sm mb-3">Pick up your order directly from our warehouse. No freight costs — ideal for local customers.</p>
                 <div className="text-sm text-gray-600">
                   <p className="font-medium">Warehouse Location:</p>
-                  <p>8224 S Industry Way, Suite 300</p>
-                  <p>West Jordan, UT 84088</p>
-                  <p className="mt-2">Monday – Friday: 8am – 2:45pm</p>
-                  <p className="text-xs text-gray-500 mt-1">(Appointment required)</p>
+                  <p>American Warehouse Services</p>
+                  <p>906 South 4400 West</p>
+                  <p>Suite 290</p>
+                  <p>Salt Lake City, UT 84104</p>
+                  <p className="mt-2">Monday – Friday: 8:00 AM – 4:00 PM</p>
+                  <p className="text-xs text-gray-500 mt-1">(Requires appointment with 2 hours notice)</p>
                 </div>
               </div>
               <div className="bg-blue-50 rounded-lg p-6">
@@ -120,7 +122,7 @@ export default function ShippingReturnsPage() {
             <p className="text-gray-700 mb-4">Contact us before placing your order if you have questions about freight delivery to your location, liftgate requirements, or local pickup scheduling.</p>
             <div className="bg-gray-50 p-4 rounded-lg">
               <p className="text-gray-700 mb-2"><strong>Payoff Solar</strong></p>
-              <p className="text-gray-700 mb-2">8224 S Industry Way, Suite 300, West Jordan, UT 84088</p>
+              <p className="text-gray-700 mb-2">906 S 4400 W Ste 290, Salt Lake City, UT 84104</p>
               <p className="text-gray-700 mb-2">Email: <a href="mailto:matt@payoffsolar.com" className="text-green-600 hover:text-green-500">matt@payoffsolar.com</a></p>
               <p className="text-gray-700">Phone: <a href="tel:+18014486396" className="text-green-600 hover:text-green-500">(801) 448-6396</a></p>
             </div>
