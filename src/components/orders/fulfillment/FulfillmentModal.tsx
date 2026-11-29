@@ -524,7 +524,7 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                   <div className="text-right">
                     <div className="text-xl font-semibold text-gray-900">{money(selectedQuote.price)}</div>
                     <div className="text-xs text-gray-500">
-                      {setup.fulfillments.length > 0 ? 'Adds' : 'Records'} ${Math.round(selectedQuote.price)} {setup.fulfillments.length > 0 ? 'to the' : 'as the'} Shipping cost
+                      {setup.fulfillments.length > 0 ? 'Adds' : 'Records'} ${Math.round(selectedQuote.price)} {setup.fulfillments.length > 0 ? 'to the' : 'as the'} Shipping cost and rebalances Matt Profit
                     </div>
                   </div>
                 </div>
@@ -720,7 +720,7 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                     </div>
                   ))}
                 </dl>
-                <p className="text-sm text-gray-700">${result.shippingCost} was recorded as the order&apos;s Shipping cost.</p>
+                <p className="text-sm text-gray-700">${result.shippingCost} was recorded as the order&apos;s Shipping cost, and Matt Profit was adjusted so the cost breakdown matches the order total.</p>
                 {getCarrierTrackingUrl(result.carrierName, result.proNumber) && (
                   <a
                     href={getCarrierTrackingUrl(result.carrierName, result.proNumber)!}

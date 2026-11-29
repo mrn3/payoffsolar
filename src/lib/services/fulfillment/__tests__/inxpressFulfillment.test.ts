@@ -3,15 +3,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CostCategoryModel, CostItemModel, OrderFulfillmentModel, OrderModel, type OrderFulfillment } from '@/lib/models';
 import { InxpressClient } from '../inxpressClient';
-import { bookInxpressShipment, type BookingInput } from '../inxpressFulfillment';
+import { balanceProfit, bookInxpressShipment, type BookingInput } from '../inxpressFulfillment';
 import { DEFAULT_INXPRESS_NOTIFICATIONS } from '@/lib/fulfillment/inxpress';
 
 vi.mock('@/lib/models', () => ({
   ContactModel: { getById: vi.fn() },
-  OrderModel: { getWithItems: vi.fn(), updateTracking: vi.fn() },
+  OrderModel: { getWithItems: vi.fn(), getById: vi.fn(), updateTracking: vi.fn() },
   OrderFulfillmentModel: { getByOrderId: vi.fn(), create: vi.fn(), updateTracking: vi.fn() },
   CostCategoryModel: { getByName: vi.fn(), getById: vi.fn(), create: vi.fn() },
-  CostItemModel: { getByOrderId: vi.fn(), update: vi.fn(), create: vi.fn() },
+  CostItemModel: { getByOrderId: vi.fn(), update: vi.fn(), create: vi.fn(), delete: vi.fn() },
 }));
 vi.mock('../inxpressClient', () => ({
   InxpressClient: { getDefaultSender: vi.fn(), getPackageTypes: vi.fn(), bookShipment: vi.fn(), getTracking: vi.fn() },
@@ -44,6 +44,36 @@ const input: BookingInput = {
   notifications: DEFAULT_INXPRESS_NOTIFICATIONS,
 };
 
+type CostRow = { id: string; category_id: string; amount: number };
+let costRows: CostRow[] = [];
+const categories: Record<string, string> = { Shipping: 'shipping-cat', 'Matt Profit': 'profit-cat' };
+
+// In-memory cost items, so profit is balanced against the updated shipping cost
+function useCostStore(rows: CostRow[], orderTotal: number) {
+  costRows = rows.map(r => ({ ...r }));
+  vi.mocked(OrderModel.getById).mockResolvedValue({ id: 'order-1', total: orderTotal.toFixed(2) } as never);
+  vi.mocked(CostCategoryModel.getByName).mockImplementation(async name =>
+    categories[name] ? ({ id: categories[name], name } as never) : null
+  );
+  vi.mocked(CostItemModel.getByOrderId).mockImplementation(async () =>
+    costRows.map(r => ({ ...r, order_id: 'order-1', amount: r.amount.toFixed(2) })) as never
+  );
+  vi.mocked(CostItemModel.update).mockImplementation(async (id, data) => {
+    const row = costRows.find(r => r.id === id)!;
+    if (data.amount !== undefined) row.amount = Number(data.amount);
+  });
+  vi.mocked(CostItemModel.create).mockImplementation(async data => {
+    costRows.push({ id: `new-${costRows.length}`, category_id: data.category_id, amount: Number(data.amount) });
+    return '';
+  });
+  vi.mocked(CostItemModel.delete).mockImplementation(async id => {
+    costRows = costRows.filter(r => r.id !== id);
+  });
+}
+
+const amountOf = (categoryId: string) => costRows.filter(r => r.category_id === categoryId).reduce((s, r) => s + r.amount, 0);
+const total = () => costRows.reduce((s, r) => s + r.amount, 0);
+
 describe('bookInxpressShipment shipping cost', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -55,13 +85,14 @@ describe('bookInxpressShipment shipping cost', () => {
     }]);
     vi.mocked(InxpressClient.bookShipment).mockResolvedValue({ shipmentId: '7006489', bolNumber: 'BOL1', proNumber: '', pickupNumber: 'PU1' });
     vi.mocked(InxpressClient.getTracking).mockResolvedValue({ proNumber: '121913741600', status: 'CONFIRMED' });
-    vi.mocked(CostCategoryModel.getByName).mockResolvedValue({ id: 'shipping-cat', name: 'Shipping' } as never);
-    vi.mocked(CostItemModel.getByOrderId).mockResolvedValue([
-      { id: 'cost-1', order_id: 'order-1', category_id: 'shipping-cat', amount: '500.00' } as never,
-    ]);
+    useCostStore([
+      { id: 'materials', category_id: 'materials-cat', amount: 3108 },
+      { id: 'profit', category_id: 'profit-cat', amount: 851 },
+      { id: 'shipping', category_id: 'shipping-cat', amount: 500 },
+    ], 4898);
   });
 
-  it('replaces the shipping estimate with the rounded freight cost on the first shipment', async () => {
+  it('replaces the shipping estimate with the rounded freight cost and rebalances profit', async () => {
     vi.mocked(OrderFulfillmentModel.getByOrderId).mockResolvedValue([]);
 
     const result = await bookInxpressShipment('order-1', input);
@@ -69,7 +100,9 @@ describe('bookInxpressShipment shipping cost', () => {
     expect(result).toMatchObject({ bolNumber: 'BOL1', proNumber: '121913741600', carrierName: 'ABF', shippingCost: 640, warnings: [] });
     expect(InxpressClient.getTracking).toHaveBeenCalledWith('7006489');
     expect(OrderModel.updateTracking).toHaveBeenCalledWith('order-1', { carrier_name: 'ABF', pro_number: '121913741600' });
-    expect(CostItemModel.update).toHaveBeenCalledWith('cost-1', { amount: 640 });
+    expect(amountOf('shipping-cat')).toBe(640);
+    expect(amountOf('profit-cat')).toBe(4898 - 3108 - 640);
+    expect(total()).toBe(4898);
     expect(OrderFulfillmentModel.create).toHaveBeenCalledWith(expect.objectContaining({
       order_id: 'order-1', provider: 'inxpress', bol_number: 'BOL1', pro_number: '121913741600', status: 'CONFIRMED', price: 639.96, pickup_date: '2026-11-30',
     }));
@@ -80,6 +113,50 @@ describe('bookInxpressShipment shipping cost', () => {
 
     await bookInxpressShipment('order-1', input);
 
-    expect(CostItemModel.update).toHaveBeenCalledWith('cost-1', { amount: 1140 });
+    expect(amountOf('shipping-cat')).toBe(1140);
+    expect(total()).toBe(4898);
+  });
+
+  it('warns when costs exceed the order total', async () => {
+    vi.mocked(OrderFulfillmentModel.getByOrderId).mockResolvedValue([]);
+    useCostStore([{ id: 'materials', category_id: 'materials-cat', amount: 4500 }], 4898);
+
+    const result = await bookInxpressShipment('order-1', input);
+
+    expect(amountOf('profit-cat')).toBe(-242);
+    expect(result.warnings).toEqual(['Matt Profit is now -$242.00: costs exceed the order total.']);
+  });
+});
+
+describe('balanceProfit', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('sets profit so the cost breakdown adds up to the order total', async () => {
+    useCostStore([
+      { id: 'materials', category_id: 'materials-cat', amount: 3108 },
+      { id: 'profit', category_id: 'profit-cat', amount: 851 },
+      { id: 'warehouse', category_id: 'warehouse-cat', amount: 112 },
+      { id: 'shipping', category_id: 'shipping-cat', amount: 531 },
+      { id: 'stripe', category_id: 'stripe-cat', amount: 147 },
+    ], 4898);
+
+    expect(await balanceProfit('order-1')).toBe(1000);
+    expect(amountOf('profit-cat')).toBe(1000);
+    expect(total()).toBe(4898);
+  });
+
+  it('adds a profit line when there is none and folds duplicates into one', async () => {
+    useCostStore([{ id: 'materials', category_id: 'materials-cat', amount: 3000 }], 4000);
+    await balanceProfit('order-1');
+    expect(costRows.filter(r => r.category_id === 'profit-cat')).toHaveLength(1);
+    expect(amountOf('profit-cat')).toBe(1000);
+
+    useCostStore([
+      { id: 'materials', category_id: 'materials-cat', amount: 3000 },
+      { id: 'p1', category_id: 'profit-cat', amount: 400 },
+      { id: 'p2', category_id: 'profit-cat', amount: 400 },
+    ], 4000);
+    await balanceProfit('order-1');
+    expect(costRows.filter(r => r.category_id === 'profit-cat')).toEqual([{ id: 'p1', category_id: 'profit-cat', amount: 1000 }]);
   });
 });

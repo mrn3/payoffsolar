@@ -31,6 +31,7 @@ import { normalizeCarrierName } from '@/lib/fulfillment/carrierTracking';
 import { InxpressClient, InxpressConfigError, InxpressError } from './inxpressClient';
 
 export const SHIPPING_COST_CATEGORY = 'Shipping';
+export const PROFIT_COST_CATEGORY = 'Matt Profit';
 const PACKAGE_TYPES_TTL_MS = 10 * 60 * 1000;
 
 let packageTypesCache: { data: InxpressPackageType[]; at: number } | null = null;
@@ -245,6 +246,32 @@ async function applyShippingCost(orderId: string, amount: number, hadPreviousShi
   }
 }
 
+/**
+ * Set the "Matt Profit" cost line to whatever is left of the order total after every other
+ * cost, so the internal cost breakdown adds up to the order total. Returns the new profit, or
+ * null when the profit category doesn't exist.
+ */
+export async function balanceProfit(orderId: string): Promise<number | null> {
+  const order = await OrderModel.getById(orderId);
+  if (!order) throw new FulfillmentInputError('Order not found');
+  const category = await CostCategoryModel.getByName(PROFIT_COST_CATEGORY);
+  if (!category) return null;
+
+  const items = await CostItemModel.getByOrderId(orderId);
+  const otherCosts = items.filter(item => item.category_id !== category.id).reduce((sum, item) => sum + Number(item.amount), 0);
+  const profit = Math.round((Number(order.total) - otherCosts) * 100) / 100;
+
+  const profitItems = items.filter(item => item.category_id === category.id);
+  if (profitItems.length === 0) {
+    await CostItemModel.create({ order_id: orderId, category_id: category.id, amount: profit });
+  } else {
+    await CostItemModel.update(profitItems[0].id, { amount: profit });
+    // Duplicate profit lines would throw the balance off
+    for (const extra of profitItems.slice(1)) await CostItemModel.delete(extra.id);
+  }
+  return profit;
+}
+
 export async function bookInxpressShipment(orderId: string, input: BookingInput): Promise<BookingResult> {
   await loadOrder(orderId);
   const shipment = await resolveShipment(input.shipment);
@@ -317,9 +344,13 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
 
   try {
     await applyShippingCost(orderId, shippingCost, previous.length > 0);
+    const profit = await balanceProfit(orderId);
+    if (profit !== null && profit < 0) {
+      warnings.push(`${PROFIT_COST_CATEGORY} is now -$${Math.abs(profit).toFixed(2)}: costs exceed the order total.`);
+    }
   } catch (error) {
     console.error('Failed to update shipping cost:', error);
-    warnings.push(`Shipment booked but the $${shippingCost} shipping cost could not be added to the order.`);
+    warnings.push(`Shipment booked but the $${shippingCost} shipping cost and ${PROFIT_COST_CATEGORY} could not be updated on the order.`);
   }
 
   try {
