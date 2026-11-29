@@ -106,6 +106,11 @@ Use any future expiry date, any 3-digit CVC, and any ZIP code.
 - **Retries**: Order, items, costs, payment, and affiliate usage are committed together. The unique Stripe payment ID prevents duplicate orders when the webhook and backup endpoint race. Missing actual Stripe fee data or database failures return an error so Stripe retries; no estimated fee is substituted.
 - **Database prerequisite**: Existing databases must have the payment Stripe ID and its unique index from `migrations/add_invoice_card_payments.sql` (already included in the current schema). Existing manually corrected orders are not changed automatically.
 
+### Invoice Card Payments
+- **Endpoint**: `GET /api/orders/[id]/invoice/pay` starts a Stripe Checkout for the balance plus a 3% customer Fee.
+- **Webhook**: Records the payment and Fee line, adds Stripe's actual processing fee to the order's `Stripe Fee` cost item, and sets the order to `Paid` once the balance is covered (orders already `Complete` keep their status). Everything is committed in one transaction; if Stripe hasn't reported the fee yet, the webhook returns an error so Stripe retries.
+- **Payment app links**: The invoice links Venmo and Cash App with the remaining balance prefilled (no card fee), PayPal to its Send page (an email address can't be prefilled), and Apple Cash via Messages. Zelle has no web payment link, so its email and phone are unchanged.
+
 ### Testing Saved Carts
 
 1. Add a product to the cart, then change its price in the admin panel.

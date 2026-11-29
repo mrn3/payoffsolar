@@ -4047,12 +4047,13 @@ export const PaymentModel = {
     paymentIntentId: string;
     amountCents: number;
     feeCents: number;
+    stripeFeeCents: number;
     paymentDate: string;
   }): Promise<void> {
     await withTransaction(async (connection) => {
       // Serialize webhook deliveries for an order before checking for duplicate payments.
-      const [orders] = await connection.execute<RowDataPacket[]>(
-        'SELECT id FROM orders WHERE id = ? FOR UPDATE', [data.orderId]
+      const [orders] = await connection.execute<(RowDataPacket & { status: string | null })[]>(
+        'SELECT id, status FROM orders WHERE id = ? FOR UPDATE', [data.orderId]
       );
       if (!orders.length) throw new Error('Invoice payment order not found');
 
@@ -4084,7 +4085,40 @@ export const PaymentModel = {
         [data.orderId, data.paymentDate, data.amountCents / 100, data.feeCents / 100,
           data.paymentIntentId, `Invoice card payment - Payment ID: ${data.paymentIntentId}`]
       );
-      await connection.execute('UPDATE orders SET total = ? WHERE id = ?', [totalCents / 100, data.orderId]);
+      // Completed orders already imply payment; don't move them back to Paid.
+      const currentStatus = String(orders[0].status || '').toLowerCase();
+      const markPaid = paidCents >= totalCents && !['complete', 'paid'].includes(currentStatus);
+      await connection.execute(
+        markPaid ? "UPDATE orders SET total = ?, status = 'Paid' WHERE id = ?" : 'UPDATE orders SET total = ? WHERE id = ?',
+        [totalCents / 100, data.orderId]
+      );
+
+      if (data.stripeFeeCents > 0) {
+        const [categories] = await connection.execute<(RowDataPacket & { id: string })[]>(
+          "SELECT id FROM cost_categories WHERE LOWER(name) = 'stripe fee' ORDER BY is_active DESC, created_at ASC LIMIT 1"
+        );
+        let categoryId = categories[0]?.id;
+        if (!categoryId) {
+          const [ids] = await connection.execute<(RowDataPacket & { id: string })[]>('SELECT UUID() AS id');
+          categoryId = ids[0].id;
+          await connection.execute(
+            "INSERT INTO cost_categories (id, name, is_active) VALUES (?, 'Stripe Fee', TRUE)", [categoryId]
+          );
+        }
+        const [existingFees] = await connection.execute<(RowDataPacket & { id: string })[]>(
+          'SELECT id FROM cost_items WHERE order_id = ? AND category_id = ? LIMIT 1', [data.orderId, categoryId]
+        );
+        if (existingFees.length) {
+          await connection.execute(
+            'UPDATE cost_items SET amount = amount + ? WHERE id = ?', [data.stripeFeeCents / 100, existingFees[0].id]
+          );
+        } else {
+          await connection.execute(
+            'INSERT INTO cost_items (order_id, category_id, amount) VALUES (?, ?, ?)',
+            [data.orderId, categoryId, data.stripeFeeCents / 100]
+          );
+        }
+      }
       await connection.execute(
         `UPDATE invoices SET amount = ?, status = CASE
            WHEN status = 'cancelled' THEN status

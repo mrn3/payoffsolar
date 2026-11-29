@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { POST } from './route';
 
-const { constructEvent, recordPayment, createOrder, incrementUsage, checkoutDetails, sendEmail } = vi.hoisted(() => ({
+const { constructEvent, recordPayment, createOrder, incrementUsage, checkoutDetails, sendEmail, stripeCharge } = vi.hoisted(() => ({
   constructEvent: vi.fn(), recordPayment: vi.fn(), createOrder: vi.fn(), incrementUsage: vi.fn(),
-  checkoutDetails: vi.fn(), sendEmail: vi.fn(),
+  checkoutDetails: vi.fn(), sendEmail: vi.fn(), stripeCharge: vi.fn(),
 }));
 
 vi.mock('@/lib/stripe', () => ({ default: { webhooks: { constructEvent } } }));
@@ -16,7 +16,9 @@ vi.mock('@/lib/models', () => ({
   AffiliateCodeModel: { incrementUsage },
   ProductModel: { getById: vi.fn().mockResolvedValue({ name: 'Panel', sku: 'PANEL' }) },
 }));
-vi.mock('@/lib/online-orders', () => ({ createOnlineOrder: createOrder, getCheckoutDetails: checkoutDetails }));
+vi.mock('@/lib/online-orders', () => ({
+  createOnlineOrder: createOrder, getCheckoutDetails: checkoutDetails, getStripeCharge: stripeCharge,
+}));
 vi.mock('@/lib/email', () => ({ sendEmail }));
 vi.mock('@/lib/communication/tracking', () => ({ trackOutboundEmail: vi.fn() }));
 
@@ -39,6 +41,7 @@ beforeEach(() => {
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_test');
   constructEvent.mockReturnValue(event);
   recordPayment.mockResolvedValue(undefined);
+  stripeCharge.mockResolvedValue({ feeCents: 2270, created: 1795046400 });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
@@ -84,12 +87,13 @@ afterEach(() => {
 });
 
 describe('invoice payment webhooks', () => {
-  it('records the full charge and fee on the existing order instead of creating a new order', async () => {
+  it('records the full charge, fee and actual Stripe fee on the existing order instead of creating a new order', async () => {
     expect((await deliver()).status).toBe(200);
     expect(constructEvent).toHaveBeenCalledWith('{}', 'signature', 'whsec_test');
+    expect(stripeCharge).toHaveBeenCalledWith('pi_invoice');
     expect(recordPayment).toHaveBeenCalledWith({
       orderId: 'order-1', invoiceId: 'invoice-1', paymentIntentId: 'pi_invoice',
-      amountCents: 77250, feeCents: 2250,
+      amountCents: 77250, feeCents: 2250, stripeFeeCents: 2270,
       paymentDate: new Date(event.created * 1000).toISOString().split('T')[0],
     });
     expect(createOrder).not.toHaveBeenCalled();
@@ -112,6 +116,12 @@ describe('invoice payment webhooks', () => {
   it('returns an error so Stripe retries when payment persistence fails', async () => {
     recordPayment.mockRejectedValue(new Error('Database unavailable'));
     expect((await deliver()).status).toBe(500);
+  });
+
+  it('returns an error so Stripe retries when the actual Stripe fee is not available yet', async () => {
+    stripeCharge.mockRejectedValue(new Error('Stripe processing fee is not available yet'));
+    expect((await deliver()).status).toBe(500);
+    expect(recordPayment).not.toHaveBeenCalled();
   });
 
   it('does not record failed payments', async () => {

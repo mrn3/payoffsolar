@@ -63,6 +63,23 @@ export function getCheckoutDetails(payment: Stripe.PaymentIntent) {
   return { items, subtotalCents, shippingCents, taxCents, totalCents: payment.amount };
 }
 
+/** Returns the actual fee Stripe deducted for a payment intent's charge. */
+export async function getStripeCharge(paymentIntentId: string): Promise<{ feeCents: number; created: number }> {
+  const expanded = await stripe.paymentIntents.retrieve(paymentIntentId, {
+    expand: ['latest_charge.balance_transaction'],
+  });
+  const charge = expanded.latest_charge;
+  if (!charge || typeof charge === 'string') {
+    throw new Error(`Stripe charge is not available yet for ${paymentIntentId}`);
+  }
+  const balance = charge.balance_transaction;
+  if (!balance || typeof balance === 'string' || balance.currency !== 'usd' ||
+      !Number.isSafeInteger(balance.fee) || balance.fee < 0) {
+    throw new Error(`Stripe processing fee is not available yet for ${paymentIntentId}`);
+  }
+  return { feeCents: balance.fee, created: charge.created };
+}
+
 export async function createOnlineOrder(payment: Stripe.PaymentIntent): Promise<string> {
   const details = getCheckoutDetails(payment);
   const metadata = payment.metadata;
@@ -78,18 +95,7 @@ export async function createOnlineOrder(payment: Stripe.PaymentIntent): Promise<
   );
   if (legacy) return legacy.id;
 
-  const expanded = await stripe.paymentIntents.retrieve(payment.id, {
-    expand: ['latest_charge.balance_transaction'],
-  });
-  const charge = expanded.latest_charge;
-  if (!charge || typeof charge === 'string') {
-    throw new Error(`Stripe charge is not available yet for ${payment.id}`);
-  }
-  const balance = charge.balance_transaction;
-  if (!balance || typeof balance === 'string' || balance.currency !== 'usd' ||
-      !Number.isSafeInteger(balance.fee) || balance.fee < 0) {
-    throw new Error(`Stripe processing fee is not available yet for ${payment.id}`);
-  }
+  const charge = await getStripeCharge(payment.id);
 
   const costs = new Map<string, { name: string; cents: number }>();
   const isShipped = !/pickup/.test(metadata.shipping_method || '') &&
@@ -202,7 +208,7 @@ export async function createOnlineOrder(payment: Stripe.PaymentIntent): Promise<
       if (isShipped && details.shippingCents) {
         costs.set(await findCategory('Shipping'), { name: 'Shipping', cents: details.shippingCents });
       }
-      costs.set(await findCategory('Stripe Fee'), { name: 'Stripe Fee', cents: balance.fee });
+      costs.set(await findCategory('Stripe Fee'), { name: 'Stripe Fee', cents: charge.feeCents });
       if (details.taxCents) {
         costs.set(await findCategory('Tax'), { name: 'Tax', cents: details.taxCents });
       }

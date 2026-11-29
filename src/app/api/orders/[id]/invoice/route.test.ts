@@ -81,6 +81,23 @@ describe('invoice payment status', () => {
       expect(html).toContain('href="https://invoices.example.test/api/orders/order-1/invoice/pay"');
     });
 
+    it('links payment apps directly, prefilled with the balance and no card fee', () => {
+      const html = render({ payments: [payment('500.00')] });
+
+      expect(html).toContain('href="https://venmo.com/mattrnewman?txn=pay&amount=2290.00&note=Invoice%20INV-1"');
+      expect(html).toContain('href="https://cash.app/$mattrnewman/2290.00"');
+      expect(html).toContain('href="https://www.paypal.com/myaccount/transfer/homepage/pay"');
+      expect(html).toContain('lisafunknewman@gmail.com');
+      expect(html).toContain('href="sms:+18014486396"');
+    });
+
+    it('does not prefill an amount when nothing is owed', () => {
+      const html = render({ payments: [payment('2790.00')] });
+
+      expect(html).toContain('href="https://venmo.com/mattrnewman?txn=pay"');
+      expect(html).toContain('href="https://cash.app/$mattrnewman"');
+    });
+
     it('includes the confirmed fee in the invoice total without charging it again', () => {
       const html = render({
         payments: [

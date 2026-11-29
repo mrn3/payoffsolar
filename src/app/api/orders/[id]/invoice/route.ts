@@ -68,6 +68,11 @@ export function generateInvoiceHTML(
     !['cancelled', 'canceled'].includes(order.status.toLowerCase());
   const cardAmounts = canPayByCard ? getCardPaymentAmounts(balanceCents) : null;
   const paymentUrl = `${baseUrl}/api/orders/${encodeURIComponent(order.id)}/invoice/pay`;
+  // Prefill app payments with the balance (no card fee) when one is due.
+  const appAmount = canPayByCard ? balanceOwed.toFixed(2) : null;
+  const venmoUrl = `https://venmo.com/mattrnewman?txn=pay${appAmount
+    ? `&amount=${appAmount}&note=${encodeURIComponent(`Invoice ${invoice.invoice_number}`)}` : ''}`;
+  const cashAppUrl = `https://cash.app/$mattrnewman${appAmount ? `/${appAmount}` : ''}`;
   const invoiceStatus = invoice.status.toLowerCase() === 'paid' && balanceOwed > 0
     ? (totalPaid > 0 ? 'partial' : 'pending')
     : invoice.status;
@@ -369,10 +374,10 @@ export function generateInvoiceHTML(
         <h3 style="margin-top: 0; color: #0f766e;">Payment Apps / Digital Wallets (Most Preferred)</h3>
         <p style="margin: 5px 0; color: #0f766e;">Be sure to select the "Family and Friends" option and DO NOT check the "Goods and Services" or "Turn on for purchases"box indicating that it is a purchase as this will incur a 3% processing fee.</p>
         <ul style="margin: 0; padding-left: 20px; color: #334155;">
-            <li><strong>Venmo:</strong> <a href="https://venmo.com/u/mattrnewman" target="_blank" rel="noopener noreferrer">venmo.com/u/mattrnewman</a></li>
-            <li><strong>PayPal:</strong> <a href="mailto:lisafunknewman@gmail.com">lisafunknewman@gmail.com</a></li>
-            <li><strong>Cash App:</strong> <a href="https://cash.app/$mattrnewman" target="_blank" rel="noopener noreferrer">cash.app/$mattrnewman</a></li>
-            <li><strong>Apple Pay:</strong> <a href="tel:+18014486396">(801) 448-6396</a></li>
+            <li><strong>Venmo:</strong> <a href="${venmoUrl}" target="_blank" rel="noopener noreferrer">venmo.com/u/mattrnewman</a></li>
+            <li><strong>PayPal:</strong> <a href="https://www.paypal.com/myaccount/transfer/homepage/pay" target="_blank" rel="noopener noreferrer">Send to lisafunknewman@gmail.com</a></li>
+            <li><strong>Cash App:</strong> <a href="${cashAppUrl}" target="_blank" rel="noopener noreferrer">cash.app/$mattrnewman</a></li>
+            <li><strong>Apple Pay:</strong> <a href="sms:+18014486396">(801) 448-6396</a> (send with Apple Cash in Messages)</li>
             <li><strong>Zelle:</strong> <a href="mailto:mattrobertnewman@gmail.com">mattrobertnewman@gmail.com</a> or (801) 448-6396</li>
         </ul>
     </div>

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import stripe from '@/lib/stripe';
 import { ProductModel, PaymentModel } from '@/lib/models';
 import { getCardPaymentAmounts } from '@/lib/invoice-payments';
-import { createOnlineOrder, getCheckoutDetails } from '@/lib/online-orders';
+import { createOnlineOrder, getCheckoutDetails, getStripeCharge } from '@/lib/online-orders';
 import { sendEmail } from '@/lib/email';
 import { trackOutboundEmail } from '@/lib/communication/tracking';
 
@@ -45,12 +45,14 @@ export async function POST(request: NextRequest) {
               paymentIntent.amount_received !== amountCents) {
             throw new Error(`Invalid invoice payment details for ${paymentIntent.id}`);
           }
+          const { feeCents: stripeFeeCents } = await getStripeCharge(paymentIntent.id);
           await PaymentModel.recordInvoiceCardPayment({
             orderId: order_id,
             invoiceId: invoice_id,
             paymentIntentId: paymentIntent.id,
             amountCents,
             feeCents,
+            stripeFeeCents,
             paymentDate: new Date(event.created * 1000).toISOString().split('T')[0],
           });
           break;
