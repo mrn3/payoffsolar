@@ -8,13 +8,13 @@ import { DEFAULT_INXPRESS_NOTIFICATIONS } from '@/lib/fulfillment/inxpress';
 
 vi.mock('@/lib/models', () => ({
   ContactModel: { getById: vi.fn() },
-  OrderModel: { getWithItems: vi.fn() },
-  OrderFulfillmentModel: { getByOrderId: vi.fn(), create: vi.fn() },
+  OrderModel: { getWithItems: vi.fn(), updateTracking: vi.fn() },
+  OrderFulfillmentModel: { getByOrderId: vi.fn(), create: vi.fn(), updateTracking: vi.fn() },
   CostCategoryModel: { getByName: vi.fn(), getById: vi.fn(), create: vi.fn() },
   CostItemModel: { getByOrderId: vi.fn(), update: vi.fn(), create: vi.fn() },
 }));
 vi.mock('../inxpressClient', () => ({
-  InxpressClient: { getDefaultSender: vi.fn(), getPackageTypes: vi.fn(), bookShipment: vi.fn() },
+  InxpressClient: { getDefaultSender: vi.fn(), getPackageTypes: vi.fn(), bookShipment: vi.fn(), getTracking: vi.fn() },
   InxpressError: class extends Error {},
   InxpressConfigError: class extends Error {},
 }));
@@ -53,7 +53,8 @@ describe('bookInxpressShipment shipping cost', () => {
       id: 2291, name: '37 SunPlus 445 W Solar Panels', commodity: '37 SunPlus 445 W Solar Panels',
       length: 69, width: 46, height: 49, weight: 2050, classCode: '85', nmfcCode: '177010-08', panelsPerPallet: 37,
     }]);
-    vi.mocked(InxpressClient.bookShipment).mockResolvedValue({ shipmentId: '7006489', bolNumber: 'BOL1', proNumber: 'PRO1', pickupNumber: 'PU1' });
+    vi.mocked(InxpressClient.bookShipment).mockResolvedValue({ shipmentId: '7006489', bolNumber: 'BOL1', proNumber: '', pickupNumber: 'PU1' });
+    vi.mocked(InxpressClient.getTracking).mockResolvedValue({ proNumber: '121913741600', status: 'CONFIRMED' });
     vi.mocked(CostCategoryModel.getByName).mockResolvedValue({ id: 'shipping-cat', name: 'Shipping' } as never);
     vi.mocked(CostItemModel.getByOrderId).mockResolvedValue([
       { id: 'cost-1', order_id: 'order-1', category_id: 'shipping-cat', amount: '500.00' } as never,
@@ -65,10 +66,12 @@ describe('bookInxpressShipment shipping cost', () => {
 
     const result = await bookInxpressShipment('order-1', input);
 
-    expect(result).toMatchObject({ bolNumber: 'BOL1', shippingCost: 640, warnings: [] });
+    expect(result).toMatchObject({ bolNumber: 'BOL1', proNumber: '121913741600', carrierName: 'ABF', shippingCost: 640, warnings: [] });
+    expect(InxpressClient.getTracking).toHaveBeenCalledWith('7006489');
+    expect(OrderModel.updateTracking).toHaveBeenCalledWith('order-1', { carrier_name: 'ABF', pro_number: '121913741600' });
     expect(CostItemModel.update).toHaveBeenCalledWith('cost-1', { amount: 640 });
     expect(OrderFulfillmentModel.create).toHaveBeenCalledWith(expect.objectContaining({
-      order_id: 'order-1', provider: 'inxpress', bol_number: 'BOL1', price: 639.96, pickup_date: '2026-11-30',
+      order_id: 'order-1', provider: 'inxpress', bol_number: 'BOL1', pro_number: '121913741600', status: 'CONFIRMED', price: 639.96, pickup_date: '2026-11-30',
     }));
   });
 

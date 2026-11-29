@@ -274,6 +274,18 @@ export const InxpressClient = {
     return normalizeQuoteResponse(res);
   },
 
+  /** Same data as the "Tracking" action on the WebshipX History page. */
+  async getTracking(shipmentId: string | number): Promise<{ proNumber: string; status: string }> {
+    const res = await request<{ proNumber?: string | null; statusEnumName?: string | null } | null>(
+      'GET',
+      `/api/v3/shipment/${encodeURIComponent(String(shipmentId))}/tracking`
+    );
+    return {
+      proNumber: String(res?.proNumber || '').trim(),
+      status: String(res?.statusEnumName || '').trim(),
+    };
+  },
+
   /**
    * Walks the same steps as the WebshipX wizard: create the draft shipment, save address,
    * shipment and review details, then dispatch (which books the carrier pickup).

@@ -27,6 +27,7 @@ import {
   type InxpressQuoteOption,
   type InxpressShipmentRequest,
 } from '@/lib/fulfillment/inxpress';
+import { normalizeCarrierName } from '@/lib/fulfillment/carrierTracking';
 import { InxpressClient, InxpressConfigError, InxpressError } from './inxpressClient';
 
 export const SHIPPING_COST_CATEGORY = 'Shipping';
@@ -218,6 +219,7 @@ export interface BookingInput {
 }
 
 export interface BookingResult extends InxpressDispatchResult {
+  carrierName: string;
   shippingCost: number;
   warnings: string[];
 }
@@ -275,17 +277,21 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
 
   const previous = await OrderFulfillmentModel.getByOrderId(orderId);
   const sender = await InxpressClient.getDefaultSender();
-  const result = await InxpressClient.bookShipment(sender, booking);
+  const dispatched = await InxpressClient.bookShipment(sender, booking);
   const shippingCost = Math.round(input.quote.price);
 
   // The carrier is booked at this point, so record it even if bookkeeping below fails
   const warnings: string[] = [];
+  const tracking = await fetchTrackingAfterBooking(dispatched.shipmentId);
+  const result = { ...dispatched, proNumber: tracking?.proNumber || dispatched.proNumber };
+  const carrierName = normalizeCarrierName(input.quote.carrierName);
+
   try {
     await OrderFulfillmentModel.create({
       order_id: orderId,
       provider: 'inxpress',
-      status: 'booked',
-      carrier_name: input.quote.carrierName,
+      status: tracking?.status || 'booked',
+      carrier_name: carrierName,
       carrier_scac: input.quote.carrierSCAC,
       service_description: input.quote.serviceDescription,
       price: input.quote.price,
@@ -316,7 +322,73 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
     warnings.push(`Shipment booked but the $${shippingCost} shipping cost could not be added to the order.`);
   }
 
-  return { ...result, shippingCost, warnings };
+  try {
+    // The newest shipment is the one worth tracking from the order page
+    await OrderModel.updateTracking(orderId, { carrier_name: carrierName, pro_number: result.proNumber || null });
+  } catch (error) {
+    console.error('Failed to save tracking on order:', error);
+    warnings.push('Shipment booked but the carrier and PRO number could not be saved to the order.');
+  }
+  if (!result.proNumber) {
+    warnings.push('InXpress has not assigned a PRO number yet. Use "Get PRO from InXpress" on the order later.');
+  }
+
+  return { ...result, carrierName, shippingCost, warnings };
+}
+
+const TRACKING_RETRY_DELAYS_MS = [0, 2000, 4000];
+
+/** The PRO shows up on the shipment's tracking record shortly after dispatch. */
+async function fetchTrackingAfterBooking(shipmentId: string): Promise<{ proNumber: string; status: string } | null> {
+  let last: { proNumber: string; status: string } | null = null;
+  for (const delay of TRACKING_RETRY_DELAYS_MS) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    try {
+      last = await InxpressClient.getTracking(shipmentId);
+      if (last.proNumber) return last;
+    } catch (error) {
+      console.error(`Failed to fetch tracking for InXpress shipment ${shipmentId}:`, error);
+    }
+  }
+  return last;
+}
+
+export interface TrackingRefreshResult {
+  carrierName: string | null;
+  proNumber: string | null;
+  updated: number;
+}
+
+/** Re-check InXpress for PRO numbers on this order's booked shipments (e.g. if one wasn't assigned at booking). */
+export async function refreshInxpressTracking(orderId: string): Promise<TrackingRefreshResult> {
+  const order = await loadOrder(orderId);
+  const fulfillments = (await OrderFulfillmentModel.getByOrderId(orderId)).filter(f => f.provider === 'inxpress' && f.external_id);
+  if (fulfillments.length === 0) {
+    throw new FulfillmentInputError('This order has no InXpress shipments to look up.');
+  }
+
+  let updated = 0;
+  let latestPro: { carrierName: string | null; proNumber: string } | null = null;
+  // Newest first, so the first PRO found is the one to show on the order
+  for (const fulfillment of fulfillments) {
+    const tracking = await InxpressClient.getTracking(fulfillment.external_id!);
+    if (tracking.proNumber !== (fulfillment.pro_number || '') || (tracking.status && tracking.status !== fulfillment.status)) {
+      await OrderFulfillmentModel.updateTracking(fulfillment.id, {
+        pro_number: tracking.proNumber || null,
+        status: tracking.status || fulfillment.status,
+      });
+      updated++;
+    }
+    const pro = tracking.proNumber || fulfillment.pro_number || '';
+    if (!latestPro && pro) latestPro = { carrierName: fulfillment.carrier_name || null, proNumber: pro };
+  }
+
+  if (latestPro && latestPro.proNumber !== (order.pro_number || '')) {
+    const carrierName = latestPro.carrierName ? normalizeCarrierName(latestPro.carrierName) : order.carrier_name || null;
+    await OrderModel.updateTracking(orderId, { carrier_name: carrierName, pro_number: latestPro.proNumber });
+    return { carrierName, proNumber: latestPro.proNumber, updated: updated + 1 };
+  }
+  return { carrierName: order.carrier_name || null, proNumber: order.pro_number || null, updated };
 }
 
 export function fulfillmentErrorResponse(error: unknown): { message: string; status: number } {

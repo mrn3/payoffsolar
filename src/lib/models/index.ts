@@ -1507,6 +1507,8 @@ export interface Order {
   total: number | string;
   order_date: string;
   notes?: string;
+  carrier_name?: string | null;
+  pro_number?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -3306,6 +3308,13 @@ export const OrderModel = {
     );
   },
 
+  async updateTracking(id: string, data: { carrier_name: string | null; pro_number: string | null }): Promise<void> {
+    await executeSingle(
+      'UPDATE orders SET carrier_name = ?, pro_number = ? WHERE id = ?',
+      [data.carrier_name || null, data.pro_number || null, id]
+    );
+  },
+
   async delete(_id: string): Promise<void> {
     await executeSingle('DELETE FROM orders WHERE id = ? ', [_id]);
   },
@@ -4019,6 +4028,13 @@ export const OrderFulfillmentModel = {
         data.pickup_date ?? null,
         data.details ? JSON.stringify(data.details) : null,
       ]
+    );
+  },
+
+  async updateTracking(id: string, data: { pro_number: string | null; status: string }): Promise<void> {
+    await executeSingle(
+      'UPDATE order_fulfillments SET pro_number = COALESCE(?, pro_number), status = ? WHERE id = ?',
+      [data.pro_number || null, data.status, id]
     );
   },
 };

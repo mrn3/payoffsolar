@@ -22,9 +22,22 @@ suggests a method based on the order's items:
 3. **Review & Book** – sender (the InXpress default sender), editable receiver details,
    ready/close times (11 AM–4 PM), reference, notifications and charges. Booking requires an
    explicit confirmation.
-4. **Booked** – the BOL, PRO and pickup numbers are shown and saved to the order's **Shipments**
-   card. The freight price, rounded to the dollar, is written to the order's **Shipping** cost
-   item (the first shipment replaces any estimate; later shipments add to it).
+4. **Booked** – the PRO number is read from the shipment's InXpress tracking record (the same
+   data as the History page's "Tracking" action, retried briefly while the carrier assigns it).
+   The BOL, PRO and pickup numbers are shown and saved to the order's **Shipments** card, and the
+   carrier and PRO are saved to the order's **Tracking** card. The freight price, rounded to the
+   dollar, is written to the order's **Shipping** cost item (the first shipment replaces any
+   estimate; later shipments add to it).
+
+## Tracking
+
+Every order has an editable **Carrier** and **PRO number** (Tracking card on the order page), so
+PROs can be added to older orders by hand. The carrier tracking link updates as you type, using
+the rules in `src/lib/fulfillment/carrierTracking.ts` (ABF, XPO, TForce, FedEx, North Park,
+Forward Air, Cross Country, R&L, AAA Cooper, Central Transport, Total Transport, Saia, Averitt).
+Other carriers can be saved but get no link. For orders booked through InXpress, **Get PRO from
+InXpress** re-checks InXpress if the PRO wasn't assigned at booking time. Customers viewing their
+own order see a read-only "Track shipment" link.
 
 Under the hood the app calls the same WebshipX API the InXpress website uses: log in, quote,
 create a draft shipment, save each wizard step, then dispatch. If a step fails before dispatch,
@@ -39,10 +52,11 @@ nothing is booked and the draft is left as "Pending Dispatch" in InXpress.
    INXPRESS_PASSWORD=your-password
    ```
 
-2. Run the migration:
+2. Run the migrations:
 
    ```
    mysql -u <user> -p <database> < migrations/add_order_fulfillments_table.sql
+   mysql -u <user> -p <database> < migrations/add_order_tracking_fields.sql
    ```
 
 Package types, commodities (class/NMFC) and the default sender are managed in InXpress itself.

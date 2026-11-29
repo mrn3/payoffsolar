@@ -1,8 +1,9 @@
 import React from 'react';
 import { format } from 'date-fns';
-import { FaTruck } from 'react-icons/fa';
+import { FaExternalLinkAlt, FaTruck } from 'react-icons/fa';
 import type { OrderFulfillment } from '@/lib/models';
 import { getFulfillmentProvider } from '@/lib/fulfillment/providers';
+import { getCarrierTrackingUrl } from '@/lib/fulfillment/carrierTracking';
 
 interface OrderFulfillmentsCardProps {
   fulfillments: OrderFulfillment[];
@@ -34,6 +35,16 @@ export default function OrderFulfillmentsCard({ fulfillments }: OrderFulfillment
               {f.pickup_number && (<><dt className="text-gray-500">Pickup #</dt><dd>{f.pickup_number}</dd></>)}
               {f.external_id && (<><dt className="text-gray-500">Shipment ID</dt><dd>{f.external_id}</dd></>)}
             </dl>
+            {getCarrierTrackingUrl(f.carrier_name, f.pro_number) && (
+              <a
+                href={getCarrierTrackingUrl(f.carrier_name, f.pro_number)!}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 inline-flex items-center text-blue-600 hover:text-blue-800"
+              >
+                Track shipment <FaExternalLinkAlt className="ml-1 h-3 w-3" />
+              </a>
+            )}
           </li>
         ))}
       </ul>

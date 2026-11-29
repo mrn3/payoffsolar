@@ -6,6 +6,7 @@ import { format, parseISO } from 'date-fns';
 import toast from 'react-hot-toast';
 import { FaArrowLeft, FaCheckCircle, FaExclamationTriangle, FaExternalLinkAlt, FaPlus, FaSpinner, FaTimes, FaTrash, FaTruck } from 'react-icons/fa';
 import { FULFILLMENT_PROVIDERS, type FulfillmentProviderId } from '@/lib/fulfillment/providers';
+import { getCarrierTrackingUrl } from '@/lib/fulfillment/carrierTracking';
 import {
   DEFAULT_INXPRESS_NOTIFICATIONS,
   INXPRESS_ACCESSORIALS,
@@ -25,6 +26,7 @@ interface BookingResponse {
   bolNumber: string;
   proNumber: string;
   pickupNumber: string;
+  carrierName: string;
   shippingCost: number;
   warnings: string[];
 }
@@ -719,6 +721,16 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                   ))}
                 </dl>
                 <p className="text-sm text-gray-700">${result.shippingCost} was recorded as the order&apos;s Shipping cost.</p>
+                {getCarrierTrackingUrl(result.carrierName, result.proNumber) && (
+                  <a
+                    href={getCarrierTrackingUrl(result.carrierName, result.proNumber)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center text-sm text-blue-600 hover:text-blue-800"
+                  >
+                    Track on {result.carrierName} <FaExternalLinkAlt className="ml-1 h-3 w-3" />
+                  </a>
+                )}
                 {result.warnings.map(w => (
                   <div key={w} className="rounded-md border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
                     {w}

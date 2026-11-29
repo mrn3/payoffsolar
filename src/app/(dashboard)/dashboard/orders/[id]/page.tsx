@@ -9,6 +9,7 @@ import DocumentActionsCard from '@/components/orders/DocumentActionsCard';
 import PaymentManagerWrapper from '@/components/orders/PaymentManagerWrapper';
 import FulfillOrderButton from '@/components/orders/fulfillment/FulfillOrderButton';
 import OrderFulfillmentsCard from '@/components/orders/fulfillment/OrderFulfillmentsCard';
+import OrderTrackingCard from '@/components/orders/fulfillment/OrderTrackingCard';
 import { suggestFulfillmentProvider } from '@/lib/fulfillment/providers';
 import { getProcessingFeeCents } from '@/lib/invoice-payments';
 
@@ -381,6 +382,14 @@ export default async function OrderPage({ params }: OrderPageProps) {
               )}
             </dl>
           </div>
+          <OrderTrackingCard
+            key={`${order.carrier_name || ''}|${order.pro_number || ''}`}
+            orderId={order.id}
+            carrierName={order.carrier_name || null}
+            proNumber={order.pro_number || null}
+            canEdit={!isContact(profile.role)}
+            hasInxpressShipments={fulfillments.some(f => f.provider === 'inxpress' && !!f.external_id)}
+          />
           <OrderFulfillmentsCard fulfillments={fulfillments} />
 
           {/* Invoice/Receipt actions */}

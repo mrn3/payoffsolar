@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CommunicationHistoryModel } from '@/lib/models';
+import { getSession, isAdmin } from '@/lib/auth';
 
 export async function GET(
   request: NextRequest,
   { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  if (!isAdmin(session.profile.role)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+  }
+
   const params = await paramsPromise;
   try {
     const contactId = params.id;
