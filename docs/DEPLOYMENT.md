@@ -153,6 +153,33 @@ In a browser, check hydration and navigation, uploaded images, the checkout card
 field, Places address suggestions, video embeds, and authenticated order editing.
 Do not perform a live charge as part of a smoke test.
 
+### Blocking Server Action probes
+
+Bots scan for Next.js Server Action vulnerabilities by POSTing requests with a
+bogus `Next-Action` header, which filled the PM2 error log with
+`The Server Reference ID did not match the expected format`. The app uses no
+Server Actions (`.next/server/server-reference-manifest.json` is empty), so both
+Apache vhosts (`/opt/bitnami/apache2/conf/vhosts/sample-vhost.conf` and
+`sample-https-vhost.conf`) reject any request carrying that header before it is
+proxied to Next.js:
+
+```apache
+  # BEGIN: Block Next.js Server Action probes (the app has no Server Actions)
+  <If "-n req('Next-Action')">
+    Require all denied
+  </If>
+  # END: Block Next.js Server Action probes
+  ProxyPass / http://localhost:3000/
+```
+
+**If you add a Server Action (`'use server'` used from a form or client
+component), remove this block first or the action will return 403.**
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Next-Action: x' https://payoffsolar.com/
+# Expect 403
+```
+
 ## Memory Requirements & Optimizations
 
 This application has been optimized to build on servers with limited memory. Here are the available build options:
