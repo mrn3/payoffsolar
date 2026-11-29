@@ -1,12 +1,15 @@
 import React from 'react';
 import Link from 'next/link';
 import { requireAuth, isContact } from '@/lib/auth';
-import { OrderModel } from '@/lib/models';
+import { OrderModel, OrderFulfillmentModel, type OrderFulfillment } from '@/lib/models';
 import { notFound } from 'next/navigation';
 import { format } from 'date-fns';
 import { FaArrowLeft, FaEdit, FaUser, FaCalendarAlt, FaPhone, FaSms, FaEnvelope } from 'react-icons/fa';
 import DocumentActionsCard from '@/components/orders/DocumentActionsCard';
 import PaymentManagerWrapper from '@/components/orders/PaymentManagerWrapper';
+import FulfillOrderButton from '@/components/orders/fulfillment/FulfillOrderButton';
+import OrderFulfillmentsCard from '@/components/orders/fulfillment/OrderFulfillmentsCard';
+import { suggestFulfillmentProvider } from '@/lib/fulfillment/providers';
 import { getProcessingFeeCents } from '@/lib/invoice-payments';
 
 interface OrderPageProps {
@@ -52,6 +55,15 @@ export default async function OrderPage({ params }: OrderPageProps) {
     notFound();
   }
 
+  let fulfillments: OrderFulfillment[] = [];
+  if (!isContact(profile.role)) {
+    try {
+      fulfillments = await OrderFulfillmentModel.getByOrderId(order.id);
+    } catch (err) {
+      console.error('Error loading order fulfillments:', err);
+    }
+  }
+
   const getStatusColor = (status: string) => {
     switch (status.toLowerCase()) {
       case 'complete':
@@ -92,6 +104,10 @@ export default async function OrderPage({ params }: OrderPageProps) {
         </div>
         {!isContact(profile.role) && (
           <div className="flex space-x-3">
+            <FulfillOrderButton
+              orderId={order.id}
+              suggestedProvider={suggestFulfillmentProvider(order.items || [])}
+            />
             <Link
               href={`/dashboard/orders/${order.id}/edit`}
               className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500"
@@ -365,6 +381,8 @@ export default async function OrderPage({ params }: OrderPageProps) {
               )}
             </dl>
           </div>
+          <OrderFulfillmentsCard fulfillments={fulfillments} />
+
           {/* Invoice/Receipt actions */}
           <DocumentActionsCard
             kind="invoice"

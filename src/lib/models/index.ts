@@ -3832,6 +3832,13 @@ export const CostCategoryModel = {
     return getOne<CostCategory>('SELECT * FROM cost_categories WHERE id = ?', [_id]);
   },
 
+  async getByName(name: string): Promise<CostCategory | null> {
+    return getOne<CostCategory>(
+      'SELECT * FROM cost_categories WHERE LOWER(name) = LOWER(?) ORDER BY is_active DESC, created_at ASC LIMIT 1',
+      [name]
+    );
+  },
+
   async create(data: Omit<CostCategory, 'id' | 'created_at' | 'updated_at'>): Promise<string> {
     await executeSingle(
       'INSERT INTO cost_categories (name, description, is_active) VALUES (?, ?, ?)',
@@ -3943,6 +3950,77 @@ export const CostItemModel = {
   async deleteByOrderId(orderId: string): Promise<void> {
     await executeSingle('DELETE FROM cost_items WHERE order_id = ?', [orderId]);
   }
+};
+
+// Order fulfillment model (shipments booked through fulfillment providers)
+export interface OrderFulfillment {
+  id: string;
+  order_id: string;
+  provider: string;
+  status: string;
+  carrier_name?: string | null;
+  carrier_scac?: string | null;
+  service_description?: string | null;
+  price?: number | string | null;
+  external_id?: string | null;
+  bol_number?: string | null;
+  pro_number?: string | null;
+  pickup_number?: string | null;
+  pickup_date?: string | null;
+  details?: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function parseFulfillmentRow(row: OrderFulfillment): OrderFulfillment {
+  if (row.details && typeof row.details === 'string') {
+    try {
+      row.details = JSON.parse(row.details);
+    } catch {
+      row.details = null;
+    }
+  }
+  // DATE columns come back as local-midnight Date objects
+  const pickup = row.pickup_date as unknown;
+  if (pickup instanceof Date) {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    row.pickup_date = `${pickup.getFullYear()}-${pad(pickup.getMonth() + 1)}-${pad(pickup.getDate())}`;
+  }
+  return row;
+}
+
+export const OrderFulfillmentModel = {
+  async getByOrderId(orderId: string): Promise<OrderFulfillment[]> {
+    const rows = await executeQuery<OrderFulfillment>(
+      'SELECT * FROM order_fulfillments WHERE order_id = ? ORDER BY created_at DESC',
+      [orderId]
+    );
+    return rows.map(parseFulfillmentRow);
+  },
+
+  async create(data: Omit<OrderFulfillment, 'id' | 'created_at' | 'updated_at'>): Promise<void> {
+    await executeSingle(
+      `INSERT INTO order_fulfillments
+        (order_id, provider, status, carrier_name, carrier_scac, service_description, price,
+         external_id, bol_number, pro_number, pickup_number, pickup_date, details)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.order_id,
+        data.provider,
+        data.status,
+        data.carrier_name ?? null,
+        data.carrier_scac ?? null,
+        data.service_description ?? null,
+        data.price ?? null,
+        data.external_id ?? null,
+        data.bol_number ?? null,
+        data.pro_number ?? null,
+        data.pickup_number ?? null,
+        data.pickup_date ?? null,
+        data.details ? JSON.stringify(data.details) : null,
+      ]
+    );
+  },
 };
 
 // Payment model

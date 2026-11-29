@@ -33,6 +33,7 @@ const routes = import.meta.glob<ApiModule>([
   '../orders/**/route.ts',
   '../content/**/route.ts',
   '../settings/**/route.ts',
+  '../fulfillment/**/route.ts',
   '!../orders/public/route.ts',
   '!../orders/[[]id]/invoice/route.ts',
   '!../orders/[[]id]/invoice/pdf/route.ts',
@@ -80,7 +81,7 @@ afterEach(() => {
 
 describe('protected API authentication', () => {
   it('covers every scoped route except the four intentional public order routes', () => {
-    expect(Object.keys(routes)).toHaveLength(37);
+    expect(Object.keys(routes)).toHaveLength(41);
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/route.ts');
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/pdf/route.ts');
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/pay/route.ts');
