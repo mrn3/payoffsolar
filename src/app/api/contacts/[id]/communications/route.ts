@@ -3,8 +3,9 @@ import { CommunicationHistoryModel } from '@/lib/models';
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+  const params = await paramsPromise;
   try {
     const contactId = params.id;
     const { searchParams } = new URL(request.url);

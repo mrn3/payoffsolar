@@ -5,8 +5,9 @@ import { existsSync } from 'fs';
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { path: string[] } }
+  { params: paramsPromise }: { params: Promise<{ path: string[] }> }
 ) {
+  const params = await paramsPromise;
   try {
     // Join the path segments
     const filePath = params.path.join('/');
