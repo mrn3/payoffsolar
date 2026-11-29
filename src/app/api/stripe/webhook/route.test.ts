@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { POST } from './route';
 
-const { constructEvent, recordPayment, createOrder, incrementUsage } = vi.hoisted(() => ({
+const { constructEvent, recordPayment, createOrder, incrementUsage, checkoutDetails, sendEmail } = vi.hoisted(() => ({
   constructEvent: vi.fn(), recordPayment: vi.fn(), createOrder: vi.fn(), incrementUsage: vi.fn(),
+  checkoutDetails: vi.fn(), sendEmail: vi.fn(),
 }));
 
 vi.mock('@/lib/stripe', () => ({ default: { webhooks: { constructEvent } } }));
@@ -13,8 +14,10 @@ vi.mock('@/lib/models', () => ({
   PaymentModel: { recordInvoiceCardPayment: recordPayment },
   OrderModel: { create: createOrder },
   AffiliateCodeModel: { incrementUsage },
+  ProductModel: { getById: vi.fn().mockResolvedValue({ name: 'Panel', sku: 'PANEL' }) },
 }));
-vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
+vi.mock('@/lib/online-orders', () => ({ createOnlineOrder: createOrder, getCheckoutDetails: checkoutDetails }));
+vi.mock('@/lib/email', () => ({ sendEmail }));
 vi.mock('@/lib/communication/tracking', () => ({ trackOutboundEmail: vi.fn() }));
 
 const intent = {
@@ -38,6 +41,41 @@ beforeEach(() => {
   recordPayment.mockResolvedValue(undefined);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+describe('checkout payment webhooks', () => {
+  const checkout = {
+    id: 'pi_checkout', amount: 489800, currency: 'usd',
+    metadata: { customer_email: 'buyer@example.test', shipping_method_label: 'Pallet Freight Delivery' },
+  };
+
+  beforeEach(() => {
+    constructEvent.mockReturnValue({ ...event, data: { object: checkout } });
+    createOrder.mockResolvedValue('order-1');
+    checkoutDetails.mockReturnValue({
+      items: [{ product_id: 'panel-1', quantity: 37, price: 114 }],
+      subtotalCents: 421800, shippingCents: 68000, taxCents: 0, totalCents: 489800,
+    });
+  });
+
+  it('uses the shared order flow and shows discounted prices in confirmation emails', async () => {
+    expect((await deliver()).status).toBe(200);
+    expect(createOrder).toHaveBeenCalledWith(checkout);
+    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+      html: expect.stringContaining('$114.00'),
+    }));
+    const html = sendEmail.mock.calls[0][0].html;
+    expect(html).toContain('$4218.00');
+    expect(html).toContain('$680.00');
+    expect(html).toContain('$4898.00');
+    expect(recordPayment).not.toHaveBeenCalled();
+  });
+
+  it('returns a retryable error if creation or actual fee lookup fails', async () => {
+    createOrder.mockRejectedValue(new Error('Stripe fee unavailable'));
+    expect((await deliver()).status).toBe(500);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
 });
 
 afterEach(() => {

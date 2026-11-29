@@ -179,6 +179,8 @@ describe('checkout payment pricing', () => {
       amount: 20350,
       metadata: expect.objectContaining({
         discount: '20', tax: '13.5', affiliate_code_id: affiliateCode.id,
+        items_pricing: 'discounted',
+        items_data: JSON.stringify([{ product_id: product.id, quantity: 2, price: 90 }]),
       }),
     }));
     expect((await response.json()).affiliateCode).toEqual(affiliateCode);

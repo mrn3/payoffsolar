@@ -100,7 +100,11 @@ Use any future expiry date, any 3-digit CVC, and any ZIP code.
 - **Endpoint**: `POST /api/orders/public`
 - **Purpose**: Creates order record after successful payment
 - **Includes**: Customer info, items, payment details
-- **Order Prices**: Order lines use the payment intent's `items_data` price snapshot, matching webhook-created orders. The total is the amount charged by Stripe, not a saved cart total.
+- **Order Prices**: Both this endpoint and the webhook use the same atomic order-creation flow. Order lines use discounted payment-time prices; shipping and tax are separate line items. Older pre-discount snapshots are allocated to the discounted subtotal in cents, splitting a product line if necessary to preserve the exact amount.
+- **Internal Costs**: Shipped orders omit the Joseph Yokshas delivery default and record Shipping and the actual Stripe balance-transaction fee. Material and warehouse defaults are preserved; Matt Profit is the remainder after all other costs. Pickup orders retain their non-shipping defaults.
+- **Payments**: A Stripe payment records the full amount charged on the payment date, leaving a zero balance. Checkout processing fees are internal costs, not invoice surcharges.
+- **Retries**: Order, items, costs, payment, and affiliate usage are committed together. The unique Stripe payment ID prevents duplicate orders when the webhook and backup endpoint race. Missing actual Stripe fee data or database failures return an error so Stripe retries; no estimated fee is substituted.
+- **Database prerequisite**: Existing databases must have the payment Stripe ID and its unique index from `migrations/add_invoice_card_payments.sql` (already included in the current schema). Existing manually corrected orders are not changed automatically.
 
 ### Testing Saved Carts
 

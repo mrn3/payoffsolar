@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import stripe from '@/lib/stripe';
-import { AffiliateCodeModel, OrderModel, OrderItemModel, ContactModel, ProductModel, ProductCostBreakdownModel, CostItemModel, Contact, PaymentModel } from '@/lib/models';
+import { ProductModel, PaymentModel } from '@/lib/models';
 import { getCardPaymentAmounts } from '@/lib/invoice-payments';
+import { createOnlineOrder, getCheckoutDetails } from '@/lib/online-orders';
 import { sendEmail } from '@/lib/email';
 import { trackOutboundEmail } from '@/lib/communication/tracking';
 
@@ -55,18 +56,6 @@ export async function POST(request: NextRequest) {
           break;
         }
 
-        // Track affiliate code usage if present
-        const affiliateCodeId = paymentIntent.metadata.affiliate_code_id;
-        if (affiliateCodeId) {
-          try {
-            await AffiliateCodeModel.incrementUsage(affiliateCodeId);
-            console.log('Incremented affiliate code usage:', paymentIntent.metadata.affiliate_code);
-          } catch (error) {
-            console.error('Error incrementing affiliate code usage:', error);
-            // Don't fail the webhook for this error
-          }
-        }
-
         // Track purchase in Google Analytics
         try {
           // Note: This runs server-side, so we can't directly call gtag
@@ -84,7 +73,7 @@ export async function POST(request: NextRequest) {
 
         // Create order record in database and send confirmation email
         try {
-          const orderId = await createOrderFromPaymentIntent(paymentIntent);
+          const orderId = await createOnlineOrder(paymentIntent);
           console.log('Order created successfully for payment:', paymentIntent.id);
 
           // Build and send order confirmation email
@@ -92,15 +81,8 @@ export async function POST(request: NextRequest) {
             const toEmail = paymentIntent.metadata?.customer_email;
             if (toEmail) {
               const customerName = paymentIntent.metadata?.customer_name || '';
-              const itemsDataStr = paymentIntent.metadata?.items_data;
-              let items: Array<{ product_id: string; quantity: number; price: number }> = [];
-              if (itemsDataStr) {
-                try {
-                  items = JSON.parse(itemsDataStr);
-                } catch (_e) {
-                  console.error('Failed to parse items_data metadata:', _e);
-                }
-              }
+              const checkout = getCheckoutDetails(paymentIntent);
+              const items = checkout.items;
 
               // Enrich items with product details
               const detailedItems: Array<{ name: string; sku: string; quantity: number; price: number }> = [];
@@ -114,10 +96,10 @@ export async function POST(request: NextRequest) {
                 });
               }
 
-              const subtotal = parseFloat(paymentIntent.metadata?.discounted_subtotal || paymentIntent.metadata?.subtotal || '0');
-              const shipping = parseFloat(paymentIntent.metadata?.shipping || '0');
-              const tax = parseFloat(paymentIntent.metadata?.tax || '0');
-              const total = parseFloat(paymentIntent.metadata?.total || '0');
+              const subtotal = checkout.subtotalCents / 100;
+              const shipping = checkout.shippingCents / 100;
+              const tax = checkout.taxCents / 100;
+              const total = checkout.totalCents / 100;
               const shippingMethodLabel = paymentIntent.metadata?.shipping_method_label || paymentIntent.metadata?.shipping_method || '';
               const orderShort = (orderId || paymentIntent.id).toString().substring(0, 8);
 
@@ -191,7 +173,7 @@ export async function POST(request: NextRequest) {
           }
         } catch (error) {
           console.error('Error creating order from payment intent:', error);
-          // Don't fail the webhook for this error, but log it for investigation
+          throw error;
         }
 
         break;
@@ -210,167 +192,4 @@ export async function POST(request: NextRequest) {
     console.error('Webhook error:', error);
     return NextResponse.json({ error: 'Webhook handler failed' }, { status: 500 });
   }
-}
-
-async function createOrderFromPaymentIntent(paymentIntent: any) {
-  // Extract customer info from metadata
-	  const customerEmail = paymentIntent.metadata.customer_email;
-	  const customerName = paymentIntent.metadata.customer_name;
-	  const customerPhone = paymentIntent.metadata.customer_phone || '';
-	  const customerAddress = paymentIntent.metadata.customer_address || '';
-	  const customerCity = paymentIntent.metadata.customer_city || '';
-	  const customerState = paymentIntent.metadata.customer_state || '';
-	  const customerZip = paymentIntent.metadata.customer_zip || '';
-	  const total = parseFloat(paymentIntent.metadata.total || '0');
-
-  if (!customerEmail || !customerName) {
-    throw new Error('Missing customer information in payment intent metadata');
-  }
-
-  // Create or find contact
-  let contact = await ContactModel.getByEmail(customerEmail);
-
-  if (!contact) {
-    // Create new contact
-    const contactId = await ContactModel.create({
-      name: customerName,
-      email: customerEmail,
-	      phone: customerPhone,
-	      address: customerAddress,
-	      city: customerCity,
-	      state: customerState,
-	      zip: customerZip,
-      notes: 'Created from online order',
-    });
-
-    contact = await ContactModel.getById(contactId);
-  }
-
-  if (!contact) {
-    throw new Error('Failed to create or find contact');
-  }
-
-	  // Optionally enrich existing contact with missing phone/address fields from metadata
-	  const contactUpdates: Partial<Contact> = {};
-	  if ((!contact.phone || !contact.phone.trim()) && customerPhone) {
-	    contactUpdates.phone = customerPhone;
-	  }
-	  if ((!contact.address || !contact.address.trim()) && customerAddress) {
-	    contactUpdates.address = customerAddress;
-	  }
-	  if ((!contact.city || !contact.city.trim()) && customerCity) {
-	    contactUpdates.city = customerCity;
-	  }
-	  if ((!contact.state || !contact.state.trim()) && customerState) {
-	    contactUpdates.state = customerState;
-	  }
-	  if ((!contact.zip || !contact.zip.trim()) && customerZip) {
-	    contactUpdates.zip = customerZip;
-	  }
-
-	  if (Object.keys(contactUpdates).length > 0) {
-	    try {
-	      await ContactModel.update(contact.id, contactUpdates);
-	      // Refresh contact so downstream logic sees latest data (non-fatal if this fails)
-	      contact = (await ContactModel.getById(contact.id)) || contact;
-	    } catch (err) {
-	      console.error('Error updating contact with Stripe metadata:', err);
-	    }
-	  }
-
-  // Check if order already exists for this payment intent
-  const existingOrders = await OrderModel.getAll(1000, 0);
-  const existingOrder = existingOrders.find(order =>
-    order.notes && order.notes.includes(`Payment ID: ${paymentIntent.id}`)
-  );
-
-  if (existingOrder) {
-    console.log(`Order already exists for payment intent ${paymentIntent.id}`);
-    return existingOrder.id;
-  }
-
-  // Create order
-  const orderId = await OrderModel.create({
-    contact_id: contact.id,
-    status: 'Paid',
-    total: total,
-    order_date: new Date().toISOString().split('T')[0], // Current date in YYYY-MM-DD format
-    notes: `Online order - Payment ID: ${paymentIntent.id}`,
-  });
-
-  // Attach affiliate code to order if present
-  const affiliateCodeId = paymentIntent.metadata?.affiliate_code_id;
-  if (affiliateCodeId) {
-    try {
-      await OrderModel.update(orderId, { affiliate_code_id: affiliateCodeId });
-    } catch (err) {
-      console.error('Error updating order with affiliate_code_id:', err);
-      // Don't fail webhook if this fails
-    }
-  }
-
-  // Create order items from metadata
-  const itemsData = paymentIntent.metadata.items_data;
-  let items = [];
-  if (itemsData) {
-    try {
-      items = JSON.parse(itemsData);
-      for (const item of items) {
-        await OrderItemModel.create({
-          order_id: orderId,
-          product_id: item.product_id,
-          quantity: item.quantity,
-          price: item.price,
-        });
-      }
-      console.log(`Created ${items.length} order items for order ${orderId}`);
-    } catch (error) {
-      console.error('Error parsing items data from payment intent metadata:', error);
-    }
-  } else {
-    console.warn('No items data found in payment intent metadata');
-  }
-
-  // Generate cost items from product default cost breakdowns
-  if (items.length > 0) {
-    try {
-      const allCostItems = [];
-      for (const item of items) {
-        const productCostItems = await ProductCostBreakdownModel.calculateCostItems(
-          item.product_id,
-          parseInt(item.quantity),
-          parseFloat(item.price)
-        );
-        allCostItems.push(...productCostItems);
-      }
-
-      // Merge cost items by category (sum amounts for same category)
-      const mergedCostItems = new Map();
-      for (const costItem of allCostItems) {
-        const key = costItem.category_id;
-        if (mergedCostItems.has(key)) {
-          const existing = mergedCostItems.get(key);
-          existing.amount += costItem.amount;
-        } else {
-          mergedCostItems.set(key, { ...costItem });
-        }
-      }
-
-      // Create the merged cost items
-      for (const costItem of mergedCostItems.values()) {
-        await CostItemModel.create({
-          order_id: orderId,
-          category_id: costItem.category_id,
-          amount: costItem.amount
-        });
-      }
-
-      console.log(`Created ${mergedCostItems.size} cost items for order ${orderId}`);
-    } catch (error) {
-      console.error('Error generating cost breakdown for order:', error);
-      // Don't fail the webhook for this error, but log it for investigation
-    }
-  }
-
-  return orderId;
 }

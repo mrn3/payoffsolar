@@ -106,6 +106,7 @@ export async function POST(request: NextRequest) {
     let subtotal = 0;
     let totalDiscount = 0;
     let totalTax = 0;
+    const itemsData: Array<{ product_id: string; quantity: number; price: number }> = [];
 
     for (const item of currentItems) {
       const itemTotal = item.product_price * item.quantity;
@@ -124,6 +125,11 @@ export async function POST(request: NextRequest) {
         discountedItemPrice = Math.max(0, item.product_price - discount);
       }
 
+      itemsData.push({
+        product_id: item.product_id,
+        quantity: item.quantity,
+        price: discountedItemPrice,
+      });
       // Calculate tax for this item based on its individual tax percentage
       if (item.product_tax_percentage > 0) {
         const itemTax = (discountedItemPrice * item.quantity * item.product_tax_percentage) / 100;
@@ -138,18 +144,12 @@ export async function POST(request: NextRequest) {
     }
     const total = Math.round((discountedSubtotal + shippingCost + totalTax) * 100) / 100;
 
-    // Prepare items data for metadata (simplified for webhook processing)
-    const itemsData = currentItems.map(item => ({
-      product_id: item.product_id,
-      quantity: item.quantity,
-      price: item.product_price
-    }));
-
     // Create payment intent
     const paymentIntent = await stripe.paymentIntents.create({
       amount: formatAmountForStripe(total),
       currency: 'usd',
       metadata: {
+          items_pricing: 'discounted',
 	        subtotal: subtotal.toString(),
 	        discount: totalDiscount.toString(),
 	        discounted_subtotal: discountedSubtotal.toString(),
