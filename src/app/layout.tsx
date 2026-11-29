@@ -51,8 +51,10 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="Payoff Solar" />
       </head>
+      {/* Browser extensions (e.g. Grammarly) inject attributes on <body> before hydration */}
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        suppressHydrationWarning
       >
         <AnalyticsProvider />
         {children}
