@@ -43,9 +43,19 @@ echo "📦 Installing local dependencies..."
 yarn install --frozen-lockfile
 
 echo "🏗️  Building application locally..."
-yarn build
+# NEXT_PUBLIC_* values are inlined at build time, so override the local .env
+# (localhost) with the public URL used in customer-facing links.
+PRODUCTION_SITE_URL="${PRODUCTION_SITE_URL:-https://payoffsolar.com}"
+NEXT_PUBLIC_SITE_URL="$PRODUCTION_SITE_URL" \
+NEXT_PUBLIC_BASE_URL="$PRODUCTION_SITE_URL" \
+NEXT_PUBLIC_APP_URL="$PRODUCTION_SITE_URL" \
+    yarn build
 if [ ! -f .next/BUILD_ID ]; then
     echo "❌ Local build did not produce .next/BUILD_ID."
+    exit 1
+fi
+if grep -rqE 'NEXT_PUBLIC_(SITE|BASE|APP)_URL:"https?://(localhost|127\.0\.0\.1)' .next/server .next/static; then
+    echo "❌ Build inlined a localhost site URL; customer links would be broken."
     exit 1
 fi
 
