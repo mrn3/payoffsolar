@@ -31,6 +31,14 @@ suggests a method based on the order's items:
    every other cost item, so the cost breakdown adds up to the order total; the wizard warns if
    that makes profit negative.
 
+   The freight price is the one InXpress shows for the booked shipment ("Price & Breakout
+   Details"), not the quote. InXpress sometimes re-prices at dispatch. For example, an ABF
+   all-in quote with $0 fuel and accessorials was booked with AAA Cooper's charges ($599.97 quoted,
+   $818.51 booked). The draft still shows the quoted price right up to dispatch, so this can't be
+   caught beforehand. When it happens, the wizard warns, the booked price is recorded, and the
+   quote is kept in the shipment's details (`quotedPrice`). Ask the InXpress rep to honor the
+   quote, or cancel the pickup in InXpress.
+
 ## Tracking
 
 Every order has an editable **Carrier** and **PRO number** (Tracking card on the order page), so

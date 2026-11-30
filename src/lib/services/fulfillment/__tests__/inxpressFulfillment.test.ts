@@ -14,7 +14,7 @@ vi.mock('@/lib/models', () => ({
   CostItemModel: { getByOrderId: vi.fn(), update: vi.fn(), create: vi.fn(), delete: vi.fn() },
 }));
 vi.mock('../inxpressClient', () => ({
-  InxpressClient: { getDefaultSender: vi.fn(), getPackageTypes: vi.fn(), bookShipment: vi.fn(), getTracking: vi.fn() },
+  InxpressClient: { getDefaultSender: vi.fn(), getPackageTypes: vi.fn(), bookShipment: vi.fn(), getTracking: vi.fn(), getShipmentPricing: vi.fn() },
   InxpressError: class extends Error {},
   InxpressConfigError: class extends Error {},
 }));
@@ -85,6 +85,7 @@ describe('bookInxpressShipment shipping cost', () => {
     }]);
     vi.mocked(InxpressClient.bookShipment).mockResolvedValue({ shipmentId: '7006489', bolNumber: 'BOL1', proNumber: '', pickupNumber: 'PU1' });
     vi.mocked(InxpressClient.getTracking).mockResolvedValue({ proNumber: '121913741600', status: 'CONFIRMED' });
+    vi.mocked(InxpressClient.getShipmentPricing).mockResolvedValue({ price: 639.96, charges: [] });
     useCostStore([
       { id: 'materials', category_id: 'materials-cat', amount: 3108 },
       { id: 'profit', category_id: 'profit-cat', amount: 851 },
@@ -125,6 +126,32 @@ describe('bookInxpressShipment shipping cost', () => {
 
     expect(amountOf('profit-cat')).toBe(-242);
     expect(result.warnings).toEqual(['Matt Profit is now -$242.00: costs exceed the order total.']);
+  });
+
+  it('records and warns about the price InXpress charges when it re-prices at dispatch', async () => {
+    vi.mocked(OrderFulfillmentModel.getByOrderId).mockResolvedValue([]);
+    vi.mocked(InxpressClient.getShipmentPricing).mockResolvedValue({ price: 818.51, charges: [] });
+
+    const result = await bookInxpressShipment('order-1', input);
+
+    expect(InxpressClient.getShipmentPricing).toHaveBeenCalledWith('7006489');
+    expect(result.shippingCost).toBe(819);
+    expect(amountOf('shipping-cat')).toBe(819);
+    expect(total()).toBe(4898);
+    expect(OrderFulfillmentModel.create).toHaveBeenCalledWith(expect.objectContaining({
+      price: 818.51, details: expect.objectContaining({ quotedPrice: 639.96 }),
+    }));
+    expect(result.warnings).toEqual([expect.stringMatching(/priced this shipment at \$818\.51 after booking, not the \$639\.96 quote.*#7006489/)]);
+  });
+
+  it('keeps the quoted price but warns when the booked price cannot be confirmed', async () => {
+    vi.mocked(OrderFulfillmentModel.getByOrderId).mockResolvedValue([]);
+    vi.mocked(InxpressClient.getShipmentPricing).mockRejectedValue(new Error('boom'));
+
+    const result = await bookInxpressShipment('order-1', input);
+
+    expect(result.shippingCost).toBe(640);
+    expect(result.warnings).toEqual([expect.stringMatching(/Could not confirm the booked price/)]);
   });
 });
 

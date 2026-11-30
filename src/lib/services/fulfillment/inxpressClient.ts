@@ -10,6 +10,7 @@ import {
   parseDispatchResponse,
   type InxpressAddress,
   type InxpressBookingRequest,
+  type InxpressCharge,
   type InxpressCityOption,
   type InxpressDispatchResult,
   type InxpressPackageType,
@@ -190,6 +191,13 @@ interface Paged<T> {
   content?: T[];
 }
 
+interface RawCharge {
+  code?: string;
+  description?: string;
+  chargeAmount?: string | number;
+  displayChargeAmount?: string | number;
+}
+
 interface RawPostcode {
   cityName: string;
   stateCode: string;
@@ -283,6 +291,28 @@ export const InxpressClient = {
     return {
       proNumber: String(res?.proNumber || '').trim(),
       status: String(res?.statusEnumName || '').trim(),
+    };
+  },
+
+  /**
+   * What InXpress will charge for a shipment (the "Price & Breakout Details" in WebshipX). This can
+   * differ from the quote: InXpress sometimes re-prices at dispatch.
+   */
+  async getShipmentPricing(shipmentId: string | number): Promise<{ price: number; charges: InxpressCharge[] }> {
+    const res = await request<{ price?: number | string; accessorialList?: RawCharge[] | null } | null>(
+      'GET',
+      `/api/v3/shipment/${encodeURIComponent(String(shipmentId))}/pricing`
+    );
+    const price = Number(res?.price);
+    if (!Number.isFinite(price)) throw new InxpressError(`InXpress returned no price for shipment ${shipmentId}.`);
+    return {
+      price,
+      charges: (res?.accessorialList || []).map(c => ({
+        code: String(c.code || ''),
+        description: String(c.description || ''),
+        chargeAmount: String(c.chargeAmount ?? '0.0'),
+        displayChargeAmount: String(c.displayChargeAmount ?? '0.00'),
+      })),
     };
   },
 

@@ -305,13 +305,28 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
   const previous = await OrderFulfillmentModel.getByOrderId(orderId);
   const sender = await InxpressClient.getDefaultSender();
   const dispatched = await InxpressClient.bookShipment(sender, booking);
-  const shippingCost = Math.round(input.quote.price);
 
   // The carrier is booked at this point, so record it even if bookkeeping below fails
   const warnings: string[] = [];
   const tracking = await fetchTrackingAfterBooking(dispatched.shipmentId);
   const result = { ...dispatched, proNumber: tracking?.proNumber || dispatched.proNumber };
   const carrierName = normalizeCarrierName(input.quote.carrierName);
+
+  // InXpress sometimes re-prices a shipment at dispatch (e.g. an ABF quote ending up with another
+  // carrier's charges), so record what it will actually charge rather than the quote
+  const bookedPrice = await fetchBookedPrice(dispatched.shipmentId);
+  const price = bookedPrice ?? input.quote.price;
+  const repriced = bookedPrice !== null && Math.abs(bookedPrice - input.quote.price) >= 0.01;
+  const shippingCost = Math.round(price);
+  if (repriced) {
+    warnings.push(
+      `InXpress priced this shipment at ${formatUsd(bookedPrice)} after booking, not the ${formatUsd(input.quote.price)} quote. ` +
+        `$${shippingCost} was recorded as the Shipping cost. Ask your InXpress rep to honor the quote for shipment #${result.shipmentId}, ` +
+        `or cancel the pickup in InXpress.`
+    );
+  } else if (bookedPrice === null) {
+    warnings.push(`Could not confirm the booked price with InXpress. Check shipment #${result.shipmentId} in InXpress matches the ${formatUsd(input.quote.price)} quote.`);
+  }
 
   try {
     await OrderFulfillmentModel.create({
@@ -321,7 +336,7 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
       carrier_name: carrierName,
       carrier_scac: input.quote.carrierSCAC,
       service_description: input.quote.serviceDescription,
-      price: input.quote.price,
+      price,
       external_id: result.shipmentId,
       bol_number: result.bolNumber || null,
       pro_number: result.proNumber || null,
@@ -335,6 +350,7 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
         closeTime: booking.closeTime,
         transitTime: input.quote.transitTime,
         reference: booking.reference,
+        quotedPrice: input.quote.price,
       },
     });
   } catch (error) {
@@ -368,6 +384,17 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
 }
 
 const TRACKING_RETRY_DELAYS_MS = [0, 2000, 4000];
+
+const formatUsd = (amount: number) => `$${amount.toFixed(2)}`;
+
+async function fetchBookedPrice(shipmentId: string): Promise<number | null> {
+  try {
+    return (await InxpressClient.getShipmentPricing(shipmentId)).price;
+  } catch (error) {
+    console.error(`Failed to fetch booked price for InXpress shipment ${shipmentId}:`, error);
+    return null;
+  }
+}
 
 /** The PRO shows up on the shipment's tracking record shortly after dispatch. */
 async function fetchTrackingAfterBooking(shipmentId: string): Promise<{ proNumber: string; status: string } | null> {
