@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CostCategoryModel, CostItemModel, OrderFulfillmentModel, OrderModel, type OrderFulfillment } from '@/lib/models';
 import { InxpressClient } from '../inxpressClient';
-import { balanceProfit, bookInxpressShipment, type BookingInput } from '../inxpressFulfillment';
+import { balanceProfit, bookInxpressShipment, refreshPackageTypes, resolveShipment, type BookingInput } from '../inxpressFulfillment';
 import { DEFAULT_INXPRESS_NOTIFICATIONS } from '@/lib/fulfillment/inxpress';
 import { shipmentInputSchema } from '../schemas';
 
@@ -232,5 +232,23 @@ describe('shipmentInputSchema', () => {
   it('keeps the panel count so partial pallets reach the server', () => {
     const parsed = shipmentInputSchema.parse({ ...input.shipment, lines: [{ packageTypeId: 2291, panels: 4, pallets: 1 }] });
     expect(parsed.lines[0]).toMatchObject({ packageTypeId: 2291, panels: 4, pallets: 1 });
+  });
+});
+
+describe('refreshPackageTypes', () => {
+  const runergy = {
+    id: 3001, name: '31 Runergy 590 W Solar Panels', commodity: '31 Runergy 590 W Solar Panels',
+    length: 90, width: 44, height: 50, weight: 2300, classCode: '85', nmfcCode: '177010-08', panelsPerPallet: 31,
+  };
+
+  it('bypasses the cache so a package type just added in InXpress can be shipped', async () => {
+    vi.mocked(InxpressClient.getPackageTypes).mockResolvedValue([]);
+    await refreshPackageTypes();
+    const shipment = { ...input.shipment, lines: [{ packageTypeId: 3001, panels: 31 }] };
+    await expect(resolveShipment(shipment)).rejects.toThrow('Choose an InXpress package type');
+
+    vi.mocked(InxpressClient.getPackageTypes).mockResolvedValue([runergy]);
+    expect(await refreshPackageTypes()).toEqual([runergy]);
+    await expect(resolveShipment(shipment)).resolves.toMatchObject({ lines: [expect.objectContaining({ packageTypeId: 3001, pallets: 1 })] });
   });
 });

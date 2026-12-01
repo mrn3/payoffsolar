@@ -83,3 +83,7 @@ nothing is booked and the draft is left as "Pending Dispatch" in InXpress.
 Package types, commodities (class/NMFC) and the default sender are managed in InXpress itself.
 To support a new panel, add a custom package type named `<panels per pallet> <Brand> <Watts> W
 Solar Panels` with its pallet dimensions and weight, plus a matching commodity.
+
+The app keeps the package-type list for 10 minutes. To use a package type you've just added, click
+**Refresh package types** in the wizard's Pallets section. It reloads the list from InXpress and
+picks the matching package for any line that doesn't have one yet.

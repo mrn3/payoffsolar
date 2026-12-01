@@ -4,19 +4,21 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { format, parseISO } from 'date-fns';
 import toast from 'react-hot-toast';
-import { FaArrowLeft, FaCheckCircle, FaExclamationTriangle, FaExternalLinkAlt, FaPlus, FaSpinner, FaTimes, FaTrash, FaTruck } from 'react-icons/fa';
+import { FaArrowLeft, FaCheckCircle, FaExclamationTriangle, FaExternalLinkAlt, FaPlus, FaSpinner, FaSyncAlt, FaTimes, FaTrash, FaTruck } from 'react-icons/fa';
 import { FULFILLMENT_PROVIDERS, type FulfillmentProviderId } from '@/lib/fulfillment/providers';
 import { getCarrierTrackingUrl } from '@/lib/fulfillment/carrierTracking';
 import {
   DEFAULT_INXPRESS_NOTIFICATIONS,
   INXPRESS_ACCESSORIALS,
   freightLinesForPanels,
+  matchPackageType,
   partialPalletHandlingCost,
   type InxpressAccessorial,
   type InxpressAddress,
   type InxpressCityOption,
   type InxpressFreightLine,
   type InxpressNotificationSettings,
+  type InxpressPackageType,
   type InxpressQuoteOption,
 } from '@/lib/fulfillment/inxpress';
 import type { InxpressFulfillmentSetup, SuggestedFreightLine } from '@/lib/services/fulfillment/inxpressFulfillment';
@@ -157,6 +159,30 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
       setCityOptions(options);
       setDestination(options[0] || null);
       if (options.length === 0) setError(`No cities found for ZIP ${zip}`);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const reloadPackageTypes = async () => {
+    setError(null);
+    setBusy('Refreshing InXpress package types…');
+    try {
+      const { packageTypes: fresh } = await api<{ packageTypes: InxpressPackageType[] }>('/api/fulfillment/inxpress/package-types', {
+        method: 'POST',
+      });
+      setSetup(prev => (prev ? { ...prev, packageTypes: fresh } : prev));
+      let matched = 0;
+      const nextLines = lines.map(line => {
+        if (line.packageTypeId && fresh.some(p => p.id === line.packageTypeId)) return line;
+        const pkg = matchPackageType(line.label, fresh);
+        if (pkg) matched++;
+        return { ...line, packageTypeId: pkg?.id ?? null };
+      });
+      setLines(nextLines);
+      toast.success(`Loaded ${fresh.length} package types${matched ? `, matched ${matched} line${matched === 1 ? '' : 's'}` : ''}`);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -397,9 +423,20 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                 <section>
                   <div className="mb-2 flex items-center justify-between">
                     <h4 className="text-sm font-semibold text-gray-900">Pallets</h4>
-                    <button type="button" onClick={addLine} className="inline-flex items-center text-sm text-green-700 hover:text-green-900">
-                      <FaPlus className="mr-1 h-3 w-3" /> Add line
-                    </button>
+                    <div className="flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={reloadPackageTypes}
+                        disabled={!!busy}
+                        title="Reload package types from InXpress, e.g. after adding one in WebshipX"
+                        className="inline-flex items-center text-sm text-gray-600 hover:text-gray-900 disabled:opacity-50"
+                      >
+                        <FaSyncAlt className="mr-1 h-3 w-3" /> Refresh package types
+                      </button>
+                      <button type="button" onClick={addLine} className="inline-flex items-center text-sm text-green-700 hover:text-green-900">
+                        <FaPlus className="mr-1 h-3 w-3" /> Add line
+                      </button>
+                    </div>
                   </div>
                   {lines.length === 0 && <p className="text-sm text-gray-500">No solar panels found on this order. Add a line to ship pallets anyway.</p>}
                   <div className="space-y-3">

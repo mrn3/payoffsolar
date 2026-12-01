@@ -57,6 +57,12 @@ async function getPackageTypes(): Promise<InxpressPackageType[]> {
   return packageTypesCache.data;
 }
 
+/** Re-read package types from InXpress, e.g. right after adding one in WebshipX. */
+export async function refreshPackageTypes(): Promise<InxpressPackageType[]> {
+  packageTypesCache = { data: await InxpressClient.getPackageTypes(), at: Date.now() };
+  return packageTypesCache.data;
+}
+
 export class FulfillmentInputError extends Error {}
 
 export interface FreightLineInput {
