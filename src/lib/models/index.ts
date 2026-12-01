@@ -1509,6 +1509,7 @@ export interface Order {
   notes?: string;
   carrier_name?: string | null;
   pro_number?: string | null;
+  delivery_option?: string | null;
   created_at: string;
   updated_at: string;
 }

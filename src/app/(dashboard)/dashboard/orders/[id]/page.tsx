@@ -12,6 +12,7 @@ import OrderFulfillmentsCard from '@/components/orders/fulfillment/OrderFulfillm
 import OrderTrackingCard from '@/components/orders/fulfillment/OrderTrackingCard';
 import { suggestFulfillmentProvider } from '@/lib/fulfillment/providers';
 import { getProcessingFeeCents } from '@/lib/invoice-payments';
+import { getDeliveryOption } from '@/lib/utils/deliveryOptions';
 
 interface OrderPageProps {
   params: Promise<{ id: string }>;
@@ -56,6 +57,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
     notFound();
   }
 
+  const deliveryOption = getDeliveryOption(order.delivery_option);
   let fulfillments: OrderFulfillment[] = [];
   if (!isContact(profile.role)) {
     try {
@@ -151,6 +153,18 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   {format(new Date(order.order_date), 'MMM d, yyyy')}
                 </dd>
               </div>
+              {deliveryOption && (
+                <div className="sm:col-span-2">
+                  <dt className="text-sm font-medium text-gray-500">Delivery</dt>
+                  <dd className="mt-1 text-sm text-gray-900">
+                    <span className="font-medium">{deliveryOption.label}</span>
+                    {deliveryOption.surcharge > 0 && (
+                      <span className="text-gray-600"> (+${deliveryOption.surcharge.toFixed(2)} included in shipping)</span>
+                    )}
+                    <p className="mt-1 text-xs text-gray-500">{deliveryOption.description}</p>
+                  </dd>
+                </div>
+              )}
               {order.notes && (
                 <div className="sm:col-span-2">
                   <dt className="text-sm font-medium text-gray-500">Notes</dt>

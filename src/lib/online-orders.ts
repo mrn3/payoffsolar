@@ -158,14 +158,11 @@ export async function createOnlineOrder(payment: Stripe.PaymentIntent): Promise<
       const [ids] = await connection.execute<(RowDataPacket & { id: string })[]>('SELECT UUID() AS id');
       const orderId = ids[0].id;
       const paymentDate = new Date(charge.created * 1000).toISOString().split('T')[0];
-      const deliveryOption = getDeliveryOption(metadata.delivery_option);
-      const orderNotes = `Online order - Payment ID: ${payment.id}` + (deliveryOption
-        ? `\nDelivery: ${deliveryOption.label}${deliveryOption.surcharge ? ` (+$${deliveryOption.surcharge})` : ''}`
-        : '');
       await connection.execute(
-        `INSERT INTO orders (id, contact_id, status, total, order_date, notes)
-         VALUES (?, ?, 'Paid', ?, ?, ?)`,
-        [orderId, contactId, details.totalCents / 100, paymentDate, orderNotes]
+        `INSERT INTO orders (id, contact_id, status, total, order_date, notes, delivery_option)
+         VALUES (?, ?, 'Paid', ?, ?, ?, ?)`,
+        [orderId, contactId, details.totalCents / 100, paymentDate,
+          `Online order - Payment ID: ${payment.id}`, getDeliveryOption(metadata.delivery_option)?.id ?? null]
       );
       // The unique Stripe ID arbitrates concurrent webhook/backup requests; a loser rolls back.
       // Checkout fees are internal costs, not customer-facing processing_fee surcharges.

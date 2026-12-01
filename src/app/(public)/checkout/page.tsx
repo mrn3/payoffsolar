@@ -41,6 +41,8 @@ const EMPTY_CHECKOUT_FORM: CheckoutFormData = {
   state: '',
   zip: '',
   shippingMethod: 'standard',
+  // Most freight deliveries are to homes without a dock or equipment to unload the pallet
+  deliveryOption: 'liftgate_residential',
 };
 
 // Initialize Stripe

@@ -88,7 +88,7 @@ describe('persisting online checkout orders', () => {
     expect(transaction).toHaveBeenCalledOnce();
     expect(retrieve).toHaveBeenCalledWith('pi_checkout', { expand: ['latest_charge.balance_transaction'] });
     expect(execute).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO orders'),
-      ['order-1', 'contact-1', 4898, '2026-11-28', 'Online order - Payment ID: pi_checkout']);
+      ['order-1', 'contact-1', 4898, '2026-11-28', 'Online order - Payment ID: pi_checkout', null]);
     const lines = execute.mock.calls.filter(([sql]) => sql.startsWith('INSERT INTO order_items')).map(([, values]) => values);
     expect(lines).toEqual([
       ['order-1', 'panel-1', 37, 114],
@@ -104,6 +104,16 @@ describe('persisting online checkout orders', () => {
       ['order-1', 'Matt Profit', 856.66],
     ]);
     expect(costs.reduce((sum, row) => sum + row[2], 0)).toBe(4898);
+  });
+
+  it('stores the delivery option chosen at checkout on the order', async () => {
+    const intent = payment();
+    intent.metadata.delivery_option = 'liftgate_residential';
+
+    await createOnlineOrder(intent);
+
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO orders'),
+      expect.arrayContaining(['liftgate_residential']));
   });
 
   it('keeps pickup defaults and does not add a shipping line', async () => {
