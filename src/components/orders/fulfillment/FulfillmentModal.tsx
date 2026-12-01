@@ -572,6 +572,9 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                     {handlingCost > 0 && (
                       <div className="text-xs text-gray-500">Adds ${handlingCost} to American Warehouse for packing the partial pallet</div>
                     )}
+                    {setup.localDeliveryCost > 0 && (
+                      <div className="text-xs text-gray-500">Removes the ${setup.localDeliveryCost} Joseph Yokshas local delivery cost</div>
+                    )}
                   </div>
                 </div>
 

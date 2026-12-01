@@ -37,7 +37,8 @@ suggests a method based on the order's items:
    The BOL, PRO and pickup numbers are shown and saved to the order's **Shipments** card, and the
    carrier and PRO are saved to the order's **Tracking** card. The freight price, rounded to the
    dollar, is written to the order's **Shipping** cost item (the first shipment replaces any
-   estimate; later shipments add to it). **Matt Profit** is then set to the order total minus
+   estimate; later shipments add to it). The **Joseph Yokshas** local delivery cost is removed, since
+   the order is shipping by freight (matching how online orders that ship leave it off). **Matt Profit** is then set to the order total minus
    every other cost item, so the cost breakdown adds up to the order total; the wizard warns if
    that makes profit negative.
 

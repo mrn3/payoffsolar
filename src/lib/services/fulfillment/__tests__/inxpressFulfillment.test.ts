@@ -47,7 +47,7 @@ const input: BookingInput = {
 
 type CostRow = { id: string; category_id: string; amount: number };
 let costRows: CostRow[] = [];
-const categories: Record<string, string> = { Shipping: 'shipping-cat', 'Matt Profit': 'profit-cat', 'American Warehouse': 'warehouse-cat' };
+const categories: Record<string, string> = { Shipping: 'shipping-cat', 'Matt Profit': 'profit-cat', 'American Warehouse': 'warehouse-cat', 'Joseph Yokshas': 'joseph-cat' };
 
 // In-memory cost items, so profit is balanced against the updated shipping cost
 function useCostStore(rows: CostRow[], orderTotal: number) {
@@ -57,7 +57,10 @@ function useCostStore(rows: CostRow[], orderTotal: number) {
     categories[name] ? ({ id: categories[name], name } as never) : null
   );
   vi.mocked(CostItemModel.getByOrderId).mockImplementation(async () =>
-    costRows.map(r => ({ ...r, order_id: 'order-1', amount: r.amount.toFixed(2) })) as never
+    costRows.map(r => ({
+      ...r, order_id: 'order-1', amount: r.amount.toFixed(2),
+      category_name: Object.keys(categories).find(name => categories[name] === r.category_id),
+    })) as never
   );
   vi.mocked(CostItemModel.update).mockImplementation(async (id, data) => {
     const row = costRows.find(r => r.id === id)!;
@@ -160,6 +163,7 @@ describe('bookInxpressShipment shipping cost', () => {
     useCostStore([
       { id: 'materials', category_id: 'materials-cat', amount: 3108 },
       { id: 'warehouse', category_id: 'warehouse-cat', amount: 13 },
+      { id: 'joseph', category_id: 'joseph-cat', amount: 16 },
       { id: 'profit', category_id: 'profit-cat', amount: 851 },
     ], 4898);
 
@@ -171,17 +175,23 @@ describe('bookInxpressShipment shipping cost', () => {
       expect.objectContaining({ pallets: 1, weight: 285, height: 11, commodity: '4 SunPlus 445 W Solar Panels', classCode: '85', nmfcCode: '177010-08', partial: true }),
     ]);
     expect(amountOf('warehouse-cat')).toBe(113);
+    expect(costRows.some(r => r.category_id === 'joseph-cat')).toBe(false);
     expect(amountOf('profit-cat')).toBe(4898 - 3108 - 113 - 640);
     expect(total()).toBe(4898);
   });
 
-  it('adds no warehouse handling for full pallets only', async () => {
+  it('adds no warehouse handling for full pallets only, but still drops local delivery', async () => {
     vi.mocked(OrderFulfillmentModel.getByOrderId).mockResolvedValue([]);
-    useCostStore([{ id: 'warehouse', category_id: 'warehouse-cat', amount: 13 }], 4898);
+    useCostStore([
+      { id: 'warehouse', category_id: 'warehouse-cat', amount: 13 },
+      { id: 'joseph', category_id: 'joseph-cat', amount: 16 },
+    ], 4898);
 
     await bookInxpressShipment('order-1', input);
 
     expect(amountOf('warehouse-cat')).toBe(13);
+    expect(amountOf('joseph-cat')).toBe(0);
+    expect(total()).toBe(4898);
   });
 });
 

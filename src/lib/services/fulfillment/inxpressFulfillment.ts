@@ -34,6 +34,18 @@ import { InxpressClient, InxpressConfigError, InxpressError } from './inxpressCl
 export const SHIPPING_COST_CATEGORY = 'Shipping';
 export const PROFIT_COST_CATEGORY = 'Matt Profit';
 export const WAREHOUSE_COST_CATEGORY = 'American Warehouse';
+// Local delivery by Joseph doesn't happen when the order ships by freight
+export const LOCAL_DELIVERY_COST_CATEGORY = 'Joseph Yokshas';
+
+const isCategory = (item: { category_name?: string }, name: string) =>
+  (item.category_name || '').trim().toLowerCase() === name.toLowerCase();
+
+/** Drop the local delivery cost from an order that's shipping by freight. Returns the amount removed. */
+async function removeLocalDeliveryCost(orderId: string): Promise<number> {
+  const items = (await CostItemModel.getByOrderId(orderId)).filter(item => isCategory(item, LOCAL_DELIVERY_COST_CATEGORY));
+  for (const item of items) await CostItemModel.delete(item.id);
+  return items.reduce((sum, item) => sum + Number(item.amount), 0);
+}
 const PACKAGE_TYPES_TTL_MS = 10 * 60 * 1000;
 
 let packageTypesCache: { data: InxpressPackageType[]; at: number } | null = null;
@@ -88,6 +100,7 @@ export interface InxpressFulfillmentSetup {
   closeTime: string;
   reference: string;
   fulfillments: OrderFulfillment[];
+  localDeliveryCost: number;
 }
 
 /** "(708) 705-7221" / "+17087057221" -> "708-705-7221" */
@@ -108,11 +121,15 @@ async function loadOrder(orderId: string): Promise<OrderWithItems> {
 export async function getInxpressFulfillmentSetup(orderId: string): Promise<InxpressFulfillmentSetup> {
   const order = await loadOrder(orderId);
   const contact = order.contact_id ? await ContactModel.getById(order.contact_id) : null;
-  const [sender, packageTypes, fulfillments] = await Promise.all([
+  const [sender, packageTypes, fulfillments, costItems] = await Promise.all([
     InxpressClient.getDefaultSender(),
     getPackageTypes(),
     OrderFulfillmentModel.getByOrderId(orderId),
+    CostItemModel.getByOrderId(orderId),
   ]);
+  const localDeliveryCost = costItems
+    .filter(item => isCategory(item, LOCAL_DELIVERY_COST_CATEGORY))
+    .reduce((sum, item) => sum + Number(item.amount), 0);
 
   const destinationZip = normalizeZip(contact?.zip || order.contact_zip);
   const cityOptions = destinationZip ? await InxpressClient.lookupPostalCode(destinationZip) : [];
@@ -176,6 +193,7 @@ export async function getInxpressFulfillmentSetup(orderId: string): Promise<Inxp
     closeTime: DEFAULT_PICKUP_CLOSE_TIME,
     reference: `Order #${order.id.substring(0, 8)}`,
     fulfillments,
+    localDeliveryCost,
   };
 }
 
@@ -385,6 +403,13 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
       console.error('Failed to add partial pallet handling cost:', error);
       warnings.push(`Shipment booked but the $${handlingCost} partial pallet handling could not be added to ${WAREHOUSE_COST_CATEGORY}.`);
     }
+  }
+
+  try {
+    await removeLocalDeliveryCost(orderId);
+  } catch (error) {
+    console.error('Failed to remove local delivery cost:', error);
+    warnings.push(`Shipment booked but the ${LOCAL_DELIVERY_COST_CATEGORY} cost could not be removed from the order.`);
   }
 
   try {
