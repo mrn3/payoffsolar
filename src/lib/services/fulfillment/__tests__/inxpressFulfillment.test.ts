@@ -27,7 +27,7 @@ const address = {
 const input: BookingInput = {
   shipment: {
     destination: { city: 'CHICAGO', stateCode: 'IL', postalCode: '60638' },
-    lines: [{ packageTypeId: 2291, pallets: 1 }],
+    lines: [{ packageTypeId: 2291, panels: 37 }],
     accessorials: ['RESIDENTIAL'],
     pickupDate: '2026-11-30',
   },
@@ -152,6 +152,18 @@ describe('bookInxpressShipment shipping cost', () => {
 
     expect(result.shippingCost).toBe(640);
     expect(result.warnings).toEqual([expect.stringMatching(/Could not confirm the booked price/)]);
+  });
+
+  it('books leftover panels as a scaled-down partial pallet', async () => {
+    vi.mocked(OrderFulfillmentModel.getByOrderId).mockResolvedValue([]);
+
+    await bookInxpressShipment('order-1', { ...input, shipment: { ...input.shipment, lines: [{ packageTypeId: 2291, panels: 41 }] } });
+
+    const lines = vi.mocked(InxpressClient.bookShipment).mock.calls[0][1].shipment.lines;
+    expect(lines).toEqual([
+      expect.objectContaining({ pallets: 1, weight: 2050, height: 49, commodity: '37 SunPlus 445 W Solar Panels', partial: false }),
+      expect.objectContaining({ pallets: 1, weight: 285, height: 11, commodity: '4 SunPlus 445 W Solar Panels', classCode: '85', nmfcCode: '177010-08', partial: true }),
+    ]);
   });
 });
 

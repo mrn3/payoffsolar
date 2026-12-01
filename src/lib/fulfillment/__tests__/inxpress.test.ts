@@ -6,7 +6,7 @@ import {
   getDefaultPickupDate,
   matchPackageType,
   normalizeQuoteResponse,
-  palletsForQuantity,
+  freightLinesForPanels,
   parseDispatchResponse,
   pickCityOption,
   type InxpressAddress,
@@ -117,11 +117,32 @@ describe('matchPackageType', () => {
   });
 });
 
-describe('palletsForQuantity', () => {
-  it('rounds partial pallets up to full pallets', () => {
-    expect(palletsForQuantity(37, 37)).toBe(1);
-    expect(palletsForQuantity(40, 37)).toBe(2);
-    expect(palletsForQuantity(5, null)).toBe(1);
+describe('freightLinesForPanels', () => {
+  const pkg = {
+    id: 2291, name: '37 SunPlus 445 W Solar Panels', commodity: '37 SunPlus 445 W Solar Panels',
+    length: 69, width: 46, height: 49, weight: 2050, classCode: '85', nmfcCode: '177010-08', panelsPerPallet: 37,
+  };
+
+  it('scales a partial pallet from the full one, keeping the wood pallet fixed and rounding up', () => {
+    // (2050 - 70) / 37 * 4 + 70 = 284.05 -> 285 lb; (49 - 6) / 37 * 4 + 6 = 10.65 -> 11 in
+    expect(freightLinesForPanels(pkg, { panels: 4 })).toEqual([expect.objectContaining({
+      pallets: 1, partial: true, panels: 4, weight: 285, height: 11, length: 69, width: 46,
+      commodity: '4 SunPlus 445 W Solar Panels', classCode: '85', nmfcCode: '177010-08',
+    })]);
+  });
+
+  it('ships full pallets plus one partial pallet for the remainder', () => {
+    const lines = freightLinesForPanels(pkg, { panels: 77 });
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ pallets: 2, partial: false, weight: 2050, height: 49, commodity: pkg.commodity });
+    expect(lines[1]).toMatchObject({ pallets: 1, partial: true, panels: 3, weight: 235, height: 10, commodity: '3 SunPlus 445 W Solar Panels' });
+    expect(freightLinesForPanels(pkg, { panels: 74 })).toEqual([expect.objectContaining({ pallets: 2, partial: false })]);
+  });
+
+  it('falls back to full pallets when the pallet size is unknown', () => {
+    expect(freightLinesForPanels({ ...pkg, panelsPerPallet: null }, { panels: 4, pallets: 3 })).toEqual([
+      expect.objectContaining({ pallets: 3, partial: false, weight: 2050 }),
+    ]);
   });
 });
 

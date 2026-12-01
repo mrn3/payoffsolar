@@ -44,18 +44,20 @@ export const INXPRESS_ACCESSORIALS: Array<{ code: InxpressAccessorial; label: st
 
 export const DEFAULT_INXPRESS_ACCESSORIALS: InxpressAccessorial[] = ['LIFTGATE_DELIVERY', 'RESIDENTIAL'];
 
-// One row in the shipment: N full pallets of a single package type
+// One row in the shipment: N identical pallets of a single package type
 export interface InxpressFreightLine {
   packageTypeId: number;
   packageTypeName: string;
   commodity: string;
   length: number;
   width: number;
-  height: number;
+  height: number; // Per pallet
   weight: number; // Per pallet
   classCode: string;
   nmfcCode: string;
   pallets: number;
+  panels?: number | null; // Panels on each pallet, when known
+  partial?: boolean;
 }
 
 export interface InxpressShipmentRequest {
@@ -201,10 +203,82 @@ export function matchPackageType<T extends { name: string }>(productName: string
   }) || null;
 }
 
-/** Full pallets only for now: any remainder rounds up to another pallet. */
-export function palletsForQuantity(quantity: number, panelsPerPallet: number | null): number {
-  if (!panelsPerPallet || panelsPerPallet <= 0) return 1;
-  return Math.max(1, Math.ceil(quantity / panelsPerPallet));
+// The empty wood pallet's share of a package type's weight and height
+export const PALLET_TARE_WEIGHT_LB = 70;
+export const PALLET_TARE_HEIGHT_IN = 6;
+
+// Float noise (e.g. 10.000000001) shouldn't bump a value up another step
+const ceilTo = (value: number, step: number) => Math.ceil(value / step - 1e-9) * step;
+
+/** "37 SunPlus 445 W Solar Panels" -> "4 SunPlus 445 W Solar Panels" */
+export function commodityForPanels(commodity: string, panels: number): string {
+  return /^\d+\s/.test(commodity.trim()) ? commodity.trim().replace(/^\d+/, String(panels)) : `${panels} ${commodity.trim()}`;
+}
+
+/**
+ * Scale a full pallet's weight and height down to `panels` panels, keeping the wood pallet's
+ * own weight/height fixed. Weight rounds up to the next 5 lb, height up to the next inch.
+ */
+export function partialPalletSize(
+  pkg: { weight: number; height: number; panelsPerPallet: number | null },
+  panels: number
+): { weight: number; height: number } {
+  const perPallet = pkg.panelsPerPallet && pkg.panelsPerPallet > 0 ? pkg.panelsPerPallet : panels;
+  const scale = (full: number, tare: number) => (Math.max(0, full - tare) / perPallet) * panels + tare;
+  return {
+    weight: ceilTo(scale(pkg.weight, PALLET_TARE_WEIGHT_LB), 5),
+    height: ceilTo(scale(pkg.height, PALLET_TARE_HEIGHT_IN), 1),
+  };
+}
+
+type PackageTypeForLines = Pick<
+  InxpressPackageType,
+  'id' | 'name' | 'commodity' | 'length' | 'width' | 'height' | 'weight' | 'classCode' | 'nmfcCode' | 'panelsPerPallet'
+>;
+
+/**
+ * Freight lines for shipping `panels` panels of a package type: as many full pallets as fit, plus
+ * one partial pallet for the remainder. Package types without a known panels-per-pallet count
+ * ship `pallets` full pallets instead.
+ */
+export function freightLinesForPanels(
+  pkg: PackageTypeForLines,
+  { panels, pallets }: { panels?: number | null; pallets?: number | null }
+): InxpressFreightLine[] {
+  const perPallet = pkg.panelsPerPallet && pkg.panelsPerPallet > 0 ? pkg.panelsPerPallet : null;
+  const base = {
+    packageTypeId: pkg.id,
+    packageTypeName: pkg.name,
+    commodity: pkg.commodity,
+    length: pkg.length,
+    width: pkg.width,
+    height: pkg.height,
+    weight: pkg.weight,
+    classCode: pkg.classCode,
+    nmfcCode: pkg.nmfcCode,
+    panels: perPallet,
+    partial: false,
+  };
+  const panelCount = Math.floor(Number(panels) || 0);
+  if (!perPallet || panelCount < 1) {
+    return [{ ...base, pallets: Math.max(1, Math.floor(Number(pallets) || 1)) }];
+  }
+
+  const lines: InxpressFreightLine[] = [];
+  const fullPallets = Math.floor(panelCount / perPallet);
+  const remainder = panelCount % perPallet;
+  if (fullPallets > 0) lines.push({ ...base, pallets: fullPallets });
+  if (remainder > 0) {
+    lines.push({
+      ...base,
+      ...partialPalletSize(pkg, remainder),
+      commodity: commodityForPanels(pkg.commodity, remainder),
+      panels: remainder,
+      partial: true,
+      pallets: 1,
+    });
+  }
+  return lines;
 }
 
 /** Postal codes can map to several cities; prefer the contact's own city. */

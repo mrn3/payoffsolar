@@ -10,10 +10,11 @@ import { getCarrierTrackingUrl } from '@/lib/fulfillment/carrierTracking';
 import {
   DEFAULT_INXPRESS_NOTIFICATIONS,
   INXPRESS_ACCESSORIALS,
-  palletsForQuantity,
+  freightLinesForPanels,
   type InxpressAccessorial,
   type InxpressAddress,
   type InxpressCityOption,
+  type InxpressFreightLine,
   type InxpressNotificationSettings,
   type InxpressQuoteOption,
 } from '@/lib/fulfillment/inxpress';
@@ -61,6 +62,13 @@ const primaryButton =
   'inline-flex items-center justify-center rounded-md bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50';
 const secondaryButton =
   'inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50';
+
+const describePallets = (l: InxpressFreightLine) => {
+  const kind = l.partial ? 'partial pallet' : 'full pallet';
+  const count = `${l.pallets} ${kind}${l.pallets === 1 ? '' : 's'}`;
+  const panels = l.panels ? `${l.panels} panels, ` : '';
+  return `${count} (${panels}${l.weight} lb, ${l.length}×${l.width}×${l.height} in)`;
+};
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 
@@ -163,17 +171,23 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
     const pkg = packageTypes.find(p => p.id === packageTypeId);
     updateLine(line.key, {
       packageTypeId,
-      pallets: line.quantity > 0 ? palletsForQuantity(line.quantity, pkg?.panelsPerPallet ?? null) : line.pallets,
+      // Extra lines default to one full pallet of the chosen panel
+      panels: line.quantity > 0 ? line.quantity : pkg?.panelsPerPallet || line.panels,
     });
   };
 
   const addLine = () => {
-    setLines(prev => [...prev, { key: `extra-${Date.now()}`, label: 'Additional pallet', quantity: 0, packageTypeId: null, pallets: 1 }]);
+    setLines(prev => [...prev, { key: `extra-${Date.now()}`, label: 'Additional pallet', quantity: 0, packageTypeId: null, panels: 0, pallets: 1 }]);
+  };
+
+  const freightLinesFor = (line: SuggestedFreightLine): InxpressFreightLine[] => {
+    const pkg = packageTypes.find(p => p.id === line.packageTypeId);
+    return pkg ? freightLinesForPanels(pkg, { panels: line.panels, pallets: line.pallets }) : [];
   };
 
   const shipmentPayload = () => ({
     destination,
-    lines: lines.map(l => ({ packageTypeId: l.packageTypeId, pallets: l.pallets, label: l.label })),
+    lines: lines.map(l => ({ packageTypeId: l.packageTypeId, panels: l.panels, pallets: l.pallets, label: l.label })),
     accessorials,
     pickupDate,
   });
@@ -185,6 +199,10 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
     }
     if (lines.length === 0 || lines.some(l => !l.packageTypeId)) {
       setError('Choose an InXpress package type for every line');
+      return;
+    }
+    if (lines.some(l => packageTypes.find(p => p.id === l.packageTypeId)?.panelsPerPallet && !(l.panels >= 1))) {
+      setError('Enter how many panels to ship on every line');
       return;
     }
     setError(null);
@@ -385,7 +403,8 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                   <div className="space-y-3">
                     {lines.map(line => {
                       const pkg = packageTypes.find(p => p.id === line.packageTypeId);
-                      const capacity = pkg?.panelsPerPallet ? pkg.panelsPerPallet * line.pallets : null;
+                      const byPanel = !!pkg?.panelsPerPallet;
+                      const breakdown = line.panels >= 1 || !byPanel ? freightLinesFor(line) : [];
                       return (
                         <div key={line.key} className="rounded-md border border-gray-200 p-3">
                           <div className="mb-2 flex items-center justify-between text-sm">
@@ -418,21 +437,43 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                                 ))}
                               </select>
                             </div>
-                            <div>
-                              <label className="mb-1 block text-xs font-medium text-gray-500">Full pallets</label>
-                              <input
-                                type="number"
-                                min={1}
-                                className={inputClass}
-                                value={line.pallets}
-                                onChange={e => updateLine(line.key, { pallets: Math.max(1, Number(e.target.value) || 1) })}
-                              />
-                            </div>
+                            {byPanel ? (
+                              <div>
+                                <label className="mb-1 block text-xs font-medium text-gray-500">Panels</label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  className={inputClass}
+                                  value={line.panels || ''}
+                                  onChange={e => updateLine(line.key, { panels: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+                                />
+                              </div>
+                            ) : (
+                              <div>
+                                <label className="mb-1 block text-xs font-medium text-gray-500">Full pallets</label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  className={inputClass}
+                                  value={line.pallets}
+                                  onChange={e => updateLine(line.key, { pallets: Math.max(1, Number(e.target.value) || 1) })}
+                                />
+                              </div>
+                            )}
                           </div>
-                          {capacity !== null && line.quantity > 0 && capacity !== line.quantity && (
-                            <p className="mt-2 text-xs text-yellow-700">
-                              {line.pallets} full pallet{line.pallets === 1 ? '' : 's'} hold {capacity} panels; the order has {line.quantity}. Partial
-                              pallets aren&apos;t calculated yet, so this is quoted as full pallets.
+                          {breakdown.length > 0 && (
+                            <ul className="mt-2 space-y-0.5 text-xs text-gray-600">
+                              {breakdown.map((l, i) => (
+                                <li key={i}>
+                                  {describePallets(l)}
+                                  {l.partial && <span className="text-gray-500"> · commodity &ldquo;{l.commodity}&rdquo;, class {l.classCode}, NMFC {l.nmfcCode}</span>}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {byPanel && line.quantity > 0 && line.panels >= 1 && line.panels !== line.quantity && (
+                            <p className="mt-1 text-xs text-yellow-700">
+                              Shipping {line.panels} panel{line.panels === 1 ? '' : 's'}; the order has {line.quantity}.
                             </p>
                           )}
                         </div>
@@ -575,11 +616,13 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                 <section>
                   <h4 className="mb-2 text-sm font-semibold text-gray-900">Shipment</h4>
                   <ul className="mb-3 list-disc pl-5 text-sm text-gray-700">
-                    {lines.map(l => (
-                      <li key={l.key}>
-                        {l.pallets} × pallet – {packageTypeName(l.packageTypeId)}
-                      </li>
-                    ))}
+                    {lines.flatMap(l =>
+                      freightLinesFor(l).map((f, i) => (
+                        <li key={`${l.key}-${i}`}>
+                          {describePallets(f)} – {f.partial ? f.commodity : packageTypeName(l.packageTypeId)}
+                        </li>
+                      ))
+                    )}
                   </ul>
                   <p className="mb-3 text-sm text-gray-700">
                     Accessorials: {accessorials.length ? INXPRESS_ACCESSORIALS.filter(a => accessorials.includes(a.code)).map(a => a.label).join(', ') : 'None'}

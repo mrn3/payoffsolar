@@ -11,10 +11,10 @@ import {
   DEFAULT_INXPRESS_ACCESSORIALS,
   DEFAULT_PICKUP_CLOSE_TIME,
   DEFAULT_PICKUP_READY_TIME,
+  freightLinesForPanels,
   getDefaultPickupDate,
   matchPackageType,
   normalizeZip,
-  palletsForQuantity,
   pickCityOption,
   type InxpressAccessorial,
   type InxpressAddress,
@@ -47,7 +47,10 @@ export class FulfillmentInputError extends Error {}
 
 export interface FreightLineInput {
   packageTypeId: number;
-  pallets: number;
+  // Panels to ship; split into full pallets plus a partial one when the package type's pallet size is known
+  panels?: number | null;
+  // Full pallets, for package types without a known pallet size
+  pallets?: number | null;
   label?: string;
 }
 
@@ -63,6 +66,7 @@ export interface SuggestedFreightLine {
   label: string;
   quantity: number;
   packageTypeId: number | null;
+  panels: number;
   pallets: number;
 }
 
@@ -125,7 +129,8 @@ export async function getInxpressFulfillmentSetup(orderId: string): Promise<Inxp
         label,
         quantity: item.quantity,
         packageTypeId: pkg?.id ?? null,
-        pallets: palletsForQuantity(item.quantity, pkg?.panelsPerPallet ?? null),
+        panels: item.quantity,
+        pallets: 1,
       });
     } else if (!isShippingCharge(label)) {
       otherItems.push({ label, quantity: item.quantity });
@@ -176,23 +181,17 @@ export async function getInxpressFulfillmentSetup(orderId: string): Promise<Inxp
 export async function resolveShipment(input: ShipmentInput): Promise<InxpressShipmentRequest> {
   if (!input.lines?.length) throw new FulfillmentInputError('Add at least one pallet to ship');
   const packageTypes = await getPackageTypes();
-  const lines: InxpressFreightLine[] = input.lines.map(line => {
+  const lines: InxpressFreightLine[] = input.lines.flatMap(line => {
     const pkg = packageTypes.find(p => p.id === Number(line.packageTypeId));
     if (!pkg) throw new FulfillmentInputError(`Choose an InXpress package type for ${line.label || 'each line'}`);
+    if (pkg.panelsPerPallet) {
+      const panels = Math.floor(Number(line.panels));
+      if (!Number.isFinite(panels) || panels < 1) throw new FulfillmentInputError(`Panel count for ${line.label || pkg.name} must be at least 1`);
+      return freightLinesForPanels(pkg, { panels });
+    }
     const pallets = Math.floor(Number(line.pallets));
     if (!Number.isFinite(pallets) || pallets < 1) throw new FulfillmentInputError('Pallet count must be at least 1');
-    return {
-      packageTypeId: pkg.id,
-      packageTypeName: pkg.name,
-      commodity: pkg.commodity,
-      length: pkg.length,
-      width: pkg.width,
-      height: pkg.height,
-      weight: pkg.weight,
-      classCode: pkg.classCode,
-      nmfcCode: pkg.nmfcCode,
-      pallets,
-    };
+    return freightLinesForPanels(pkg, { pallets });
   });
   return {
     destination: input.destination,
@@ -344,7 +343,14 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
       pickup_date: shipment.pickupDate,
       details: {
         destination: shipment.destination,
-        lines: shipment.lines.map(l => ({ packageType: l.packageTypeName, pallets: l.pallets })),
+        lines: shipment.lines.map(l => ({
+          packageType: l.packageTypeName,
+          pallets: l.pallets,
+          partial: !!l.partial,
+          panels: l.panels ?? null,
+          weight: l.weight,
+          height: l.height,
+        })),
         accessorials: shipment.accessorials,
         readyTime: booking.readyTime,
         closeTime: booking.closeTime,

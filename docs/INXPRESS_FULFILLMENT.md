@@ -15,9 +15,17 @@ suggests a method based on the order's items:
 1. **Shipment** – the destination ZIP comes from the order's contact. When a ZIP covers several
    cities, the contact's city is preselected. Each solar panel line is matched to an InXpress
    custom package type by brand and wattage (e.g. "SunPlus 445 Watt…" → "37 SunPlus 445 W Solar
-   Panels") and quoted as full pallets (`ceil(panels / panels-per-pallet)`). Pickup defaults to
-   today, or the next weekday after 3 pm Mountain time. Liftgate and residential delivery are on
-   by default.
+   Panels"). Each line ships the order's panel count (editable): as many full pallets as fit, plus
+   one **partial pallet** for any remainder. Pickup defaults to today, or the next weekday after 3 pm
+   Mountain time. Liftgate and residential delivery are on by default.
+
+   A partial pallet keeps the full pallet's length, width, class and NMFC, and scales its weight
+   and height by panel count with the wood pallet (70 lb, 6 in) held fixed. Weight rounds up to the
+   next 5 lb and height up to the next inch. Its commodity is renamed to the panel count. For
+   example, 4 panels of "37 SunPlus 445 W Solar Panels" (2050 lb, 69×46×49 in) ship as
+   "4 SunPlus 445 W Solar Panels" at `(2050 − 70) / 37 × 4 + 70 = 284.05 → 285 lb` and
+   `(49 − 6) / 37 × 4 + 6 = 10.65 → 11 in`. 41 panels ship as one full pallet plus that partial
+   pallet. Package types whose name doesn't start with a panel count are entered as full pallets.
 2. **Quotes** – carriers are listed cheapest first.
 3. **Review & Book** – sender (the InXpress default sender), editable receiver details,
    ready/close times (11 AM–4 PM), reference, notifications and charges. Booking requires an
