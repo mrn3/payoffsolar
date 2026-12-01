@@ -5,6 +5,7 @@ import { CostCategoryModel, CostItemModel, OrderFulfillmentModel, OrderModel, ty
 import { InxpressClient } from '../inxpressClient';
 import { balanceProfit, bookInxpressShipment, type BookingInput } from '../inxpressFulfillment';
 import { DEFAULT_INXPRESS_NOTIFICATIONS } from '@/lib/fulfillment/inxpress';
+import { shipmentInputSchema } from '../schemas';
 
 vi.mock('@/lib/models', () => ({
   ContactModel: { getById: vi.fn() },
@@ -197,5 +198,12 @@ describe('balanceProfit', () => {
     ], 4000);
     await balanceProfit('order-1');
     expect(costRows.filter(r => r.category_id === 'profit-cat')).toEqual([{ id: 'p1', category_id: 'profit-cat', amount: 1000 }]);
+  });
+});
+
+describe('shipmentInputSchema', () => {
+  it('keeps the panel count so partial pallets reach the server', () => {
+    const parsed = shipmentInputSchema.parse({ ...input.shipment, lines: [{ packageTypeId: 2291, panels: 4, pallets: 1 }] });
+    expect(parsed.lines[0]).toMatchObject({ packageTypeId: 2291, panels: 4, pallets: 1 });
   });
 });

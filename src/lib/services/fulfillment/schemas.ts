@@ -13,7 +13,8 @@ export const shipmentInputSchema = z.object({
     .array(
       z.object({
         packageTypeId: z.coerce.number().int().positive(),
-        pallets: z.coerce.number().int().min(1).max(30),
+        panels: z.coerce.number().int().min(0).max(1500).optional(),
+        pallets: z.coerce.number().int().min(1).max(30).optional(),
         label: z.string().optional(),
       })
     )
