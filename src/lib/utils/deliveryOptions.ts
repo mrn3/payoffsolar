@@ -45,7 +45,7 @@ export const DELIVERY_OPTIONS: readonly DeliveryOption[] = [
   {
     id: 'liftgate_residential',
     label: 'Liftgate delivery - residential area',
-    description: 'The delivery address I have provided is in a residential area and I require delivery with a liftgate to lower the pallet onto my driveway or onto the street in front of my house.',
+    description: 'The delivery address I have provided is in a residential or limited access area and I require delivery with a liftgate to lower the pallet onto my driveway or onto the street in front of my house.',
     surcharge: 150,
   },
 ];

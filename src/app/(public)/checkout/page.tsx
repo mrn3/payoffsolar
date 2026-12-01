@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/contexts/CartContext';
 import Breadcrumb from '@/components/ui/Breadcrumb';
@@ -11,6 +11,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements } from '@stripe/react-stripe-js';
 import { STRIPE_CONFIG } from '@/lib/stripe';
 import PaymentForm from '@/components/checkout/PaymentForm';
+import { LimitedAccessButton, LimitedAccessPanel } from '@/components/checkout/LimitedAccessInfo';
 import { describePalletLine, getCartItemKey } from '@/lib/utils/pallet';
 import { clearCheckoutForm, restoreCheckoutForm, saveCheckoutForm } from '@/lib/utils/checkoutStorage';
 import { DELIVERY_OPTIONS, getDeliveryOption, isDeliveryMethod } from '@/lib/utils/deliveryOptions';
@@ -30,6 +31,8 @@ interface CheckoutFormData {
   selectedWarehouse?: string;
   deliveryOption?: string;
 }
+
+const LIMITED_ACCESS_TERM = 'limited access area';
 
 const EMPTY_CHECKOUT_FORM: CheckoutFormData = {
   email: '',
@@ -81,6 +84,8 @@ export default function CheckoutPage() {
     lines: Array<{ productId: string; productName: string; pallets: number; firstPalletCost: number; additionalPalletCost: number; cost: number }>;
   } | null>(null);
   const [containsSolarPanels, setContainsSolarPanels] = useState(false);
+  const [showLimitedAccess, setShowLimitedAccess] = useState(false);
+  const closeLimitedAccess = useCallback(() => setShowLimitedAccess(false), []);
   const hasPalletItems = state.items.some(item => item.is_pallet);
   const selectedShippingMethod = shippingMethods.find(method =>
     method.name.toLowerCase().replace(/\s+/g, '-') === formData.shippingMethod
@@ -693,19 +698,39 @@ export default function CheckoutPage() {
                           {surcharge === 0 ? 'No additional cost' : `Additional ${formatPrice(surcharge)}`}
                         </h3>
                         <div className="space-y-2">
-                          {DELIVERY_OPTIONS.filter(option => option.surcharge === surcharge).map(option => (
-                            <label key={option.id} className="flex items-start">
-                              <input
-                                type="radio"
-                                name="deliveryOption"
-                                value={option.id}
-                                checked={formData.deliveryOption === option.id}
-                                onChange={handleInputChange}
-                                className="mr-3 mt-1"
-                              />
-                              <span className="flex-1 text-sm text-gray-700">{option.description}</span>
-                            </label>
-                          ))}
+                          {DELIVERY_OPTIONS.filter(option => option.surcharge === surcharge).map(option => {
+                            const termEnd = option.description.indexOf(LIMITED_ACCESS_TERM) + LIMITED_ACCESS_TERM.length;
+                            const hasLimitedAccess = termEnd >= LIMITED_ACCESS_TERM.length;
+                            return (
+                              <div key={option.id}>
+                                <label className="flex items-start">
+                                  <input
+                                    type="radio"
+                                    name="deliveryOption"
+                                    value={option.id}
+                                    checked={formData.deliveryOption === option.id}
+                                    onChange={handleInputChange}
+                                    className="mr-3 mt-1"
+                                  />
+                                  <span className="flex-1 text-sm text-gray-700">
+                                    {hasLimitedAccess ? (
+                                      <>
+                                        {option.description.slice(0, termEnd)}
+                                        <LimitedAccessButton
+                                          open={showLimitedAccess}
+                                          onToggle={() => setShowLimitedAccess(open => !open)}
+                                        />
+                                        {option.description.slice(termEnd)}
+                                      </>
+                                    ) : option.description}
+                                  </span>
+                                </label>
+                                {hasLimitedAccess && showLimitedAccess && (
+                                  <LimitedAccessPanel onClose={closeLimitedAccess} />
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     ))}

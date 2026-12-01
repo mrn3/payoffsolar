@@ -105,7 +105,7 @@ describe('solar panel delivery options', () => {
     expect(screen.getByText('No additional cost')).toBeInTheDocument();
     expect(screen.getAllByRole('radio', { name: /delivery address I have provided|shipping terminal/ })).toHaveLength(5);
     // Residential liftgate is preselected
-    expect(screen.getByRole('radio', { name: /residential area and I require delivery with a liftgate/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /residential or limited access area/ })).toBeChecked();
     expect(paymentPropsRef.current).toMatchObject({
       shippingCost: 405, deliveryOptionRequired: true, deliveryOption: expect.objectContaining({ id: 'liftgate_residential' }),
     });
@@ -116,6 +116,13 @@ describe('solar panel delivery options', () => {
       shippingCost: 255, deliveryOption: expect.objectContaining({ id: 'loading_dock' }),
     }));
     expect(screen.queryByText(/liftgate delivery$/)).not.toBeInTheDocument();
+
+    // Opening the limited access info doesn't change the selected option
+    await userEvent.click(screen.getByRole('button', { name: 'What is a limited access location?' }));
+    expect(screen.getByRole('dialog', { name: 'Limited access locations' })).toHaveTextContent('Amazon and other restricted fulfillment facilities');
+    expect(screen.getByRole('radio', { name: /commercial address with a loading dock/ })).toBeChecked();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('radio', { name: /Warehouse Pickup/ }));
     expect(screen.queryByText('No additional cost')).not.toBeInTheDocument();
