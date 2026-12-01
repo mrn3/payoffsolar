@@ -11,6 +11,7 @@ import {
   DEFAULT_INXPRESS_NOTIFICATIONS,
   INXPRESS_ACCESSORIALS,
   freightLinesForPanels,
+  partialPalletHandlingCost,
   type InxpressAccessorial,
   type InxpressAddress,
   type InxpressCityOption,
@@ -268,6 +269,7 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
   };
 
   const packageTypeName = (id: number | null) => packageTypes.find(p => p.id === id)?.name || '—';
+  const handlingCost = partialPalletHandlingCost(lines.flatMap(freightLinesFor));
 
   const title: Record<Step, string> = {
     provider: 'Fulfill Order',
@@ -567,6 +569,9 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                     <div className="text-xs text-gray-500">
                       {setup.fulfillments.length > 0 ? 'Adds' : 'Records'} ${Math.round(selectedQuote.price)} {setup.fulfillments.length > 0 ? 'to the' : 'as the'} Shipping cost and rebalances Matt Profit
                     </div>
+                    {handlingCost > 0 && (
+                      <div className="text-xs text-gray-500">Adds ${handlingCost} to American Warehouse for packing the partial pallet</div>
+                    )}
                   </div>
                 </div>
 

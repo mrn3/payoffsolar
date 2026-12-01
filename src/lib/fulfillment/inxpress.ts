@@ -281,6 +281,13 @@ export function freightLinesForPanels(
   return lines;
 }
 
+// The warehouse charges this per partial pallet for hand-packing it
+export const PARTIAL_PALLET_HANDLING_FEE = 100;
+
+export function partialPalletHandlingCost(lines: InxpressFreightLine[]): number {
+  return lines.filter(l => l.partial).reduce((sum, l) => sum + l.pallets, 0) * PARTIAL_PALLET_HANDLING_FEE;
+}
+
 /** Postal codes can map to several cities; prefer the contact's own city. */
 export function pickCityOption(
   options: InxpressCityOption[],

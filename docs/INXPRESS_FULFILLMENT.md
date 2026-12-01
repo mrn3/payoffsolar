@@ -26,6 +26,8 @@ suggests a method based on the order's items:
    "4 SunPlus 445 W Solar Panels" at `(2050 − 70) / 37 × 4 + 70 = 284.05 → 285 lb` and
    `(49 − 6) / 37 × 4 + 6 = 10.65 → 11 in`. 41 panels ship as one full pallet plus that partial
    pallet. Package types whose name doesn't start with a panel count are entered as full pallets.
+   Each partial pallet adds $100 to the order's **American Warehouse** cost item for hand-packing
+   it (applied at booking, before Matt Profit is rebalanced).
 2. **Quotes** – carriers are listed cheapest first.
 3. **Review & Book** – sender (the InXpress default sender), editable receiver details,
    ready/close times (11 AM–4 PM), reference, notifications and charges. Booking requires an

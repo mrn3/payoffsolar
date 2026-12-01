@@ -14,6 +14,7 @@ import {
   freightLinesForPanels,
   getDefaultPickupDate,
   matchPackageType,
+  partialPalletHandlingCost,
   normalizeZip,
   pickCityOption,
   type InxpressAccessorial,
@@ -32,6 +33,7 @@ import { InxpressClient, InxpressConfigError, InxpressError } from './inxpressCl
 
 export const SHIPPING_COST_CATEGORY = 'Shipping';
 export const PROFIT_COST_CATEGORY = 'Matt Profit';
+export const WAREHOUSE_COST_CATEGORY = 'American Warehouse';
 const PACKAGE_TYPES_TTL_MS = 10 * 60 * 1000;
 
 let packageTypesCache: { data: InxpressPackageType[]; at: number } | null = null;
@@ -229,16 +231,20 @@ export interface BookingResult extends InxpressDispatchResult {
  * shipment for an order replaces whatever estimate was there; later shipments add to it.
  */
 async function applyShippingCost(orderId: string, amount: number, hadPreviousShipments: boolean): Promise<void> {
-  let category = await CostCategoryModel.getByName(SHIPPING_COST_CATEGORY);
+  await applyCost(orderId, SHIPPING_COST_CATEGORY, 'Freight and delivery costs', amount, hadPreviousShipments ? 'add' : 'replace');
+}
+
+async function applyCost(orderId: string, categoryName: string, description: string, amount: number, mode: 'add' | 'replace'): Promise<void> {
+  let category = await CostCategoryModel.getByName(categoryName);
   if (!category) {
-    const id = await CostCategoryModel.create({ name: SHIPPING_COST_CATEGORY, description: 'Freight and delivery costs', is_active: true });
+    const id = await CostCategoryModel.create({ name: categoryName, description, is_active: true });
     category = await CostCategoryModel.getById(id);
   }
-  if (!category) throw new Error('Could not find or create the Shipping cost category');
+  if (!category) throw new Error(`Could not find or create the ${categoryName} cost category`);
 
   const existing = (await CostItemModel.getByOrderId(orderId)).find(item => item.category_id === category!.id);
   if (existing) {
-    const newAmount = hadPreviousShipments ? Number(existing.amount) + amount : amount;
+    const newAmount = mode === 'add' ? Number(existing.amount) + amount : amount;
     await CostItemModel.update(existing.id, { amount: newAmount });
   } else {
     await CostItemModel.create({ order_id: orderId, category_id: category.id, amount });
@@ -366,13 +372,29 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
 
   try {
     await applyShippingCost(orderId, shippingCost, previous.length > 0);
+  } catch (error) {
+    console.error('Failed to update shipping cost:', error);
+    warnings.push(`Shipment booked but the $${shippingCost} shipping cost could not be recorded on the order.`);
+  }
+
+  const handlingCost = partialPalletHandlingCost(shipment.lines);
+  if (handlingCost > 0) {
+    try {
+      await applyCost(orderId, WAREHOUSE_COST_CATEGORY, 'Warehouse handling', handlingCost, 'add');
+    } catch (error) {
+      console.error('Failed to add partial pallet handling cost:', error);
+      warnings.push(`Shipment booked but the $${handlingCost} partial pallet handling could not be added to ${WAREHOUSE_COST_CATEGORY}.`);
+    }
+  }
+
+  try {
     const profit = await balanceProfit(orderId);
     if (profit !== null && profit < 0) {
       warnings.push(`${PROFIT_COST_CATEGORY} is now -$${Math.abs(profit).toFixed(2)}: costs exceed the order total.`);
     }
   } catch (error) {
-    console.error('Failed to update shipping cost:', error);
-    warnings.push(`Shipment booked but the $${shippingCost} shipping cost and ${PROFIT_COST_CATEGORY} could not be updated on the order.`);
+    console.error('Failed to rebalance profit:', error);
+    warnings.push(`Shipment booked but ${PROFIT_COST_CATEGORY} could not be rebalanced on the order.`);
   }
 
   try {

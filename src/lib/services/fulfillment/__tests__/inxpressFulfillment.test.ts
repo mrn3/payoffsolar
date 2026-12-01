@@ -47,7 +47,7 @@ const input: BookingInput = {
 
 type CostRow = { id: string; category_id: string; amount: number };
 let costRows: CostRow[] = [];
-const categories: Record<string, string> = { Shipping: 'shipping-cat', 'Matt Profit': 'profit-cat' };
+const categories: Record<string, string> = { Shipping: 'shipping-cat', 'Matt Profit': 'profit-cat', 'American Warehouse': 'warehouse-cat' };
 
 // In-memory cost items, so profit is balanced against the updated shipping cost
 function useCostStore(rows: CostRow[], orderTotal: number) {
@@ -155,8 +155,13 @@ describe('bookInxpressShipment shipping cost', () => {
     expect(result.warnings).toEqual([expect.stringMatching(/Could not confirm the booked price/)]);
   });
 
-  it('books leftover panels as a scaled-down partial pallet', async () => {
+  it('books leftover panels as a scaled-down partial pallet and adds warehouse handling', async () => {
     vi.mocked(OrderFulfillmentModel.getByOrderId).mockResolvedValue([]);
+    useCostStore([
+      { id: 'materials', category_id: 'materials-cat', amount: 3108 },
+      { id: 'warehouse', category_id: 'warehouse-cat', amount: 13 },
+      { id: 'profit', category_id: 'profit-cat', amount: 851 },
+    ], 4898);
 
     await bookInxpressShipment('order-1', { ...input, shipment: { ...input.shipment, lines: [{ packageTypeId: 2291, panels: 41 }] } });
 
@@ -165,6 +170,18 @@ describe('bookInxpressShipment shipping cost', () => {
       expect.objectContaining({ pallets: 1, weight: 2050, height: 49, commodity: '37 SunPlus 445 W Solar Panels', partial: false }),
       expect.objectContaining({ pallets: 1, weight: 285, height: 11, commodity: '4 SunPlus 445 W Solar Panels', classCode: '85', nmfcCode: '177010-08', partial: true }),
     ]);
+    expect(amountOf('warehouse-cat')).toBe(113);
+    expect(amountOf('profit-cat')).toBe(4898 - 3108 - 113 - 640);
+    expect(total()).toBe(4898);
+  });
+
+  it('adds no warehouse handling for full pallets only', async () => {
+    vi.mocked(OrderFulfillmentModel.getByOrderId).mockResolvedValue([]);
+    useCostStore([{ id: 'warehouse', category_id: 'warehouse-cat', amount: 13 }], 4898);
+
+    await bookInxpressShipment('order-1', input);
+
+    expect(amountOf('warehouse-cat')).toBe(13);
   });
 });
 
