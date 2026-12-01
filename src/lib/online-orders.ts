@@ -4,6 +4,7 @@ import { z } from 'zod';
 import stripe from '@/lib/stripe';
 import { ProductCostBreakdownModel } from '@/lib/models';
 import { getOne, withTransaction } from '@/lib/mysql/connection';
+import { getDeliveryOption } from '@/lib/utils/deliveryOptions';
 
 const itemsSchema = z.array(z.object({
   product_id: z.string().min(1),
@@ -157,11 +158,14 @@ export async function createOnlineOrder(payment: Stripe.PaymentIntent): Promise<
       const [ids] = await connection.execute<(RowDataPacket & { id: string })[]>('SELECT UUID() AS id');
       const orderId = ids[0].id;
       const paymentDate = new Date(charge.created * 1000).toISOString().split('T')[0];
+      const deliveryOption = getDeliveryOption(metadata.delivery_option);
+      const orderNotes = `Online order - Payment ID: ${payment.id}` + (deliveryOption
+        ? `\nDelivery: ${deliveryOption.label}${deliveryOption.surcharge ? ` (+$${deliveryOption.surcharge})` : ''}`
+        : '');
       await connection.execute(
         `INSERT INTO orders (id, contact_id, status, total, order_date, notes)
          VALUES (?, ?, 'Paid', ?, ?, ?)`,
-        [orderId, contactId, details.totalCents / 100, paymentDate,
-          `Online order - Payment ID: ${payment.id}`]
+        [orderId, contactId, details.totalCents / 100, paymentDate, orderNotes]
       );
       // The unique Stripe ID arbitrates concurrent webhook/backup requests; a loser rolls back.
       // Checkout fees are internal costs, not customer-facing processing_fee surcharges.

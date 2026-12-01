@@ -52,7 +52,7 @@ const jsonResponse = (data: unknown, status = 200) => ({
   status,
   json: async () => data,
 });
-const renderPayment = () => render(
+const renderPayment = (props: Partial<React.ComponentProps<typeof PaymentForm>> = {}) => render(
   <CartProvider>
     <PaymentForm
       customerInfo={customerInfo}
@@ -61,6 +61,7 @@ const renderPayment = () => render(
       shippingMethods={[{ name: 'Standard', cost: 10 }]}
       onSuccess={onSuccess}
       onValidationError={vi.fn()}
+      {...props}
     />
   </CartProvider>
 );
@@ -240,5 +241,14 @@ describe('checkout current pricing', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to create payment intent');
     expect(confirmCardPayment).not.toHaveBeenCalled();
+  });
+
+  it('requires a delivery option for solar panel deliveries before creating a payment', async () => {
+    renderPayment({ deliveryOptionRequired: true });
+
+    await userEvent.click(await readyButton());
+
+    expect(screen.getByRole('alert')).toHaveTextContent('choose how you will receive your delivery');
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/stripe/payment-intent', expect.anything());
   });
 });

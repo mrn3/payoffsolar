@@ -13,6 +13,7 @@ import { STRIPE_CONFIG } from '@/lib/stripe';
 import PaymentForm from '@/components/checkout/PaymentForm';
 import { describePalletLine, getCartItemKey } from '@/lib/utils/pallet';
 import { clearCheckoutForm, restoreCheckoutForm, saveCheckoutForm } from '@/lib/utils/checkoutStorage';
+import { DELIVERY_OPTIONS, getDeliveryOption, isDeliveryMethod } from '@/lib/utils/deliveryOptions';
 // Removed direct import of ShippingService to avoid client-side Node.js module issues
 
 interface CheckoutFormData {
@@ -27,6 +28,7 @@ interface CheckoutFormData {
   shippingMethod: string;
   isLocalPickup?: boolean;
   selectedWarehouse?: string;
+  deliveryOption?: string;
 }
 
 const EMPTY_CHECKOUT_FORM: CheckoutFormData = {
@@ -76,10 +78,15 @@ export default function CheckoutPage() {
     error?: string;
     lines: Array<{ productId: string; productName: string; pallets: number; firstPalletCost: number; additionalPalletCost: number; cost: number }>;
   } | null>(null);
+  const [containsSolarPanels, setContainsSolarPanels] = useState(false);
   const hasPalletItems = state.items.some(item => item.is_pallet);
   const selectedShippingMethod = shippingMethods.find(method =>
     method.name.toLowerCase().replace(/\s+/g, '-') === formData.shippingMethod
   ) || shippingMethods[0];
+  // Solar panels ship by freight, so the customer must say how the pallet will be received
+  const requiresDeliveryOption = containsSolarPanels && isDeliveryMethod(selectedShippingMethod);
+  const selectedDeliveryOption = requiresDeliveryOption ? getDeliveryOption(formData.deliveryOption) : undefined;
+  const totalShippingCost = Math.round((shippingCost + (selectedDeliveryOption?.surcharge || 0)) * 100) / 100;
 
   useEffect(() => {
     saveCheckoutForm({ ...formData, selectedWarehouse });
@@ -112,6 +119,7 @@ export default function CheckoutPage() {
         setShippingMethods([]);
         setShippingCost(0);
         setPalletShipping(null);
+        setContainsSolarPanels(false);
         return;
       }
 
@@ -165,6 +173,7 @@ export default function CheckoutPage() {
         const result = await response.json();
         setShippingMethods(result.methods);
         setPalletShipping(result.palletShipping || null);
+        setContainsSolarPanels(!!result.containsSolarPanels);
 
         // Set the cost of the selected method or the cheapest one
         const selectedMethod = result.methods.find(m =>
@@ -297,7 +306,7 @@ export default function CheckoutPage() {
   };
 
   const calculateShipping = () => {
-    return shippingCost;
+    return totalShippingCost;
   };
 
   const calculateTotal = () => {
@@ -330,6 +339,9 @@ export default function CheckoutPage() {
       if (!formData.city) errors.city = 'City is required';
       if (!formData.state) errors.state = 'State is required';
       if (!formData.zip) errors.zip = 'ZIP code is required';
+      if (requiresDeliveryOption && !selectedDeliveryOption) {
+        errors.deliveryOption = 'Please choose how you will receive your delivery';
+      }
     }
 
     setFormErrors(errors);
@@ -667,6 +679,40 @@ export default function CheckoutPage() {
                   </div>
                 )}
 
+                {!loadingShipping && requiresDeliveryOption && (
+                  <fieldset className="mt-4 border border-gray-200 rounded-lg p-4">
+                    <legend className="px-1 text-sm font-semibold text-gray-900">Delivery Details *</legend>
+                    <p className="text-sm text-gray-600 mb-3">
+                      Solar panels ship on a pallet by freight truck. Please choose how you will receive your delivery:
+                    </p>
+                    {[...new Set(DELIVERY_OPTIONS.map(option => option.surcharge))].map(surcharge => (
+                      <div key={surcharge} className="mb-3 last:mb-0">
+                        <h3 className="text-sm font-medium text-gray-900 mb-2">
+                          {surcharge === 0 ? 'No additional cost' : `Additional ${formatPrice(surcharge)}`}
+                        </h3>
+                        <div className="space-y-2">
+                          {DELIVERY_OPTIONS.filter(option => option.surcharge === surcharge).map(option => (
+                            <label key={option.id} className="flex items-start">
+                              <input
+                                type="radio"
+                                name="deliveryOption"
+                                value={option.id}
+                                checked={formData.deliveryOption === option.id}
+                                onChange={handleInputChange}
+                                className="mr-3 mt-1"
+                              />
+                              <span className="flex-1 text-sm text-gray-700">{option.description}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                    {formErrors.deliveryOption && (
+                      <p className="mt-2 text-sm text-red-600">{formErrors.deliveryOption}</p>
+                    )}
+                  </fieldset>
+                )}
+
                 {!loadingShipping && hasPalletItems && palletShipping && palletShipping.lines.length > 0 && !!selectedShippingMethod?.palletShippingCost && (
                   <div className="mt-4 bg-gray-50 border border-gray-200 rounded-md p-3 text-sm text-gray-700">
                     <p className="font-medium text-gray-900">
@@ -698,9 +744,11 @@ export default function CheckoutPage() {
                   <PaymentForm
                     customerInfo={formData}
                     shippingMethod={formData.shippingMethod}
-                    shippingCost={shippingCost}
+                    shippingCost={totalShippingCost}
                     shippingMethods={shippingMethods}
                     selectedWarehouse={selectedWarehouse}
+                    deliveryOption={selectedDeliveryOption}
+                    deliveryOptionRequired={requiresDeliveryOption}
                     onSuccess={handlePaymentSuccess}
                     onValidationError={handleValidationError}
                   />
@@ -780,6 +828,11 @@ export default function CheckoutPage() {
                 <span>Shipping</span>
                 <span>{formatPrice(calculateShipping())}</span>
               </div>
+              {!!selectedDeliveryOption?.surcharge && (
+                <p className="-mt-2 text-xs text-gray-500">
+                  Includes {formatPrice(selectedDeliveryOption.surcharge)} liftgate delivery
+                </p>
+              )}
               {getTotalTax() > 0 && (
                 <div className="flex justify-between text-gray-600">
                   <span>Tax</span>

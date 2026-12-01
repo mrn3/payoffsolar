@@ -90,3 +90,15 @@ describe('cart shipping with full pallets', () => {
     )).rejects.toBeInstanceOf(ShippingInputError);
   });
 });
+
+describe('cart solar panel detection', () => {
+  it.each([
+    ['individual solar panels', [{ productId: 'panel', quantity: 4 }], true],
+    ['a full pallet of solar panels', [{ productId: 'panel', quantity: 31, isPallet: true }], true],
+    ['only non-panel products', [{ productId: 'battery', quantity: 2 }], false],
+  ])('flags carts containing %s', async (_label, items, expected) => {
+    const result = await ShippingService.calculateCartShipping(items, address('UT', '84101'));
+
+    expect(result.containsSolarPanels).toBe(expected);
+  });
+});

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import stripe, { formatAmountForStripe } from '@/lib/stripe';
 import { AffiliateCodeModel, ProductCategoryModel, ProductModel, type AffiliateCode, type CartItem } from '@/lib/models';
 import { getPalletQuantity, getPalletUnitPrice, resolvePalletPricing } from '@/lib/utils/pallet';
+import { getDeliveryOption } from '@/lib/utils/deliveryOptions';
 
 const cartItemsSchema = z.array(z.object({
   product_id: z.string().min(1),
@@ -142,6 +143,14 @@ export async function POST(request: NextRequest) {
     if (!Number.isFinite(shippingCost) || shippingCost < 0) {
       return NextResponse.json({ error: 'Invalid shipping cost' }, { status: 400 });
     }
+    const deliveryOption = shipping?.deliveryOption ? getDeliveryOption(shipping.deliveryOption) : undefined;
+    if (shipping?.deliveryOption && !deliveryOption) {
+      return NextResponse.json({ error: 'Invalid delivery option' }, { status: 400 });
+    }
+    // The delivery option's surcharge is included in the shipping cost
+    if (deliveryOption && shippingCost < deliveryOption.surcharge) {
+      return NextResponse.json({ error: 'Invalid shipping cost' }, { status: 400 });
+    }
     const total = Math.round((discountedSubtotal + shippingCost + totalTax) * 100) / 100;
 
     // Create payment intent
@@ -156,6 +165,8 @@ export async function POST(request: NextRequest) {
 	        shipping: shippingCost.toString(),
 	        shipping_method: shipping?.method || '',
 	        shipping_method_label: shipping?.methodLabel || shipping?.method || '',
+	        delivery_option: deliveryOption?.id || '',
+	        delivery_surcharge: (deliveryOption?.surcharge ?? 0).toString(),
 	        tax: totalTax.toString(),
 	        total: total.toString(),
 	        customer_email: customerInfo.email,

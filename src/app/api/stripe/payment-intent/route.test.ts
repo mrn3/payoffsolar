@@ -122,6 +122,32 @@ describe('checkout payment pricing', () => {
     });
   });
 
+  describe('delivery options', () => {
+    it('records the chosen delivery option with its surcharge included in shipping', async () => {
+      const response = await POST(request(undefined, {
+        shipping: { method: 'standard', cost: 160, deliveryOption: 'liftgate_residential' },
+      }));
+
+      expect(response.status).toBe(200);
+      expect(createPaymentIntent).toHaveBeenCalledWith(expect.objectContaining({
+        amount: Math.round((200 * 1.075 + 160) * 100),
+        metadata: expect.objectContaining({
+          shipping: '160', delivery_option: 'liftgate_residential', delivery_surcharge: '150',
+        }),
+      }));
+    });
+
+    it.each([
+      ['an unknown delivery option', { cost: 160, deliveryOption: 'drone' }],
+      ['a shipping cost missing the surcharge', { cost: 10, deliveryOption: 'liftgate_commercial' }],
+    ])('rejects %s', async (_label, shipping) => {
+      const response = await POST(request(undefined, { shipping: { method: 'standard', ...shipping } }));
+
+      expect(response.status).toBe(400);
+      expect(createPaymentIntent).not.toHaveBeenCalled();
+    });
+  });
+
   it('uses current tax rates rather than the tax saved in the cart', async () => {
     const response = await POST(request([{ ...savedItem, product_price: 100 }]));
 

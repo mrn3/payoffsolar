@@ -5,6 +5,7 @@ import { getCardPaymentAmounts } from '@/lib/invoice-payments';
 import { createOnlineOrder, getCheckoutDetails, getStripeCharge } from '@/lib/online-orders';
 import { sendEmail } from '@/lib/email';
 import { trackOutboundEmail } from '@/lib/communication/tracking';
+import { getDeliveryOption } from '@/lib/utils/deliveryOptions';
 
 export async function POST(request: NextRequest) {
   try {
@@ -103,6 +104,7 @@ export async function POST(request: NextRequest) {
               const tax = checkout.taxCents / 100;
               const total = checkout.totalCents / 100;
               const shippingMethodLabel = paymentIntent.metadata?.shipping_method_label || paymentIntent.metadata?.shipping_method || '';
+              const deliveryOption = getDeliveryOption(paymentIntent.metadata?.delivery_option);
               const orderShort = (orderId || paymentIntent.id).toString().substring(0, 8);
 
               const currencySymbol = '$'; // USD only for now
@@ -137,6 +139,7 @@ export async function POST(request: NextRequest) {
                     <div style="text-align:right;">
                       <div><span style="color:#6b7280;">Subtotal:</span> <strong>${fmt(subtotal)}</strong></div>
                       ${shipping ? `<div><span style="color:#6b7280;">Shipping${shippingMethodLabel ? ` (${shippingMethodLabel})` : ''}:</span> <strong>${fmt(shipping)}</strong></div>` : ''}
+                      ${deliveryOption ? `<div><span style="color:#6b7280;">Delivery:</span> ${deliveryOption.label}${deliveryOption.surcharge ? ` (includes ${fmt(deliveryOption.surcharge)})` : ''}</div>` : ''}
                       ${tax ? `<div><span style="color:#6b7280;">Tax:</span> <strong>${fmt(tax)}</strong></div>` : ''}
                       <div style="margin-top:8px;font-size:18px;"><span style="color:#111827;">Total:</span> <strong style="color:#16a34a;">${fmt(total)}</strong></div>
                     </div>

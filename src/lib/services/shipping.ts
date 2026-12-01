@@ -11,6 +11,7 @@ import {
   determinePalletShippingZone,
   getPalletQuantity,
   getPalletZoneLabel,
+  isSolarPanelCategory,
   palletZoneNeedsCoordinates,
   resolvePalletPricing,
   PALLET_SHIPPING_METHOD_NAME,
@@ -123,6 +124,7 @@ export class ShippingService {
       quote: ShippingQuote;
     }>;
     palletShipping?: PalletShippingSummary;
+    containsSolarPanels: boolean;
   }> {
     const regularItems = items.filter(item => !item.isPallet);
     const palletItems = items.filter(item => item.isPallet);
@@ -130,12 +132,15 @@ export class ShippingService {
     const standard = regularItems.length > 0
       ? await this.calculateStandardCartShipping(regularItems, shippingAddress)
       : { methods: [] as CartShippingMethod[], breakdown: [] };
+    // Pallet lines are always solar panels (enforced in calculatePalletCartShipping)
+    const containsSolarPanels = palletItems.length > 0 || await this.cartContainsSolarPanels(regularItems);
 
     if (palletItems.length === 0) {
       return {
         totalCost: standard.methods.length > 0 ? standard.methods[0].cost : 0,
         methods: standard.methods,
         breakdown: standard.breakdown,
+        containsSolarPanels,
       };
     }
 
@@ -185,7 +190,20 @@ export class ShippingService {
       methods,
       breakdown: standard.breakdown,
       palletShipping,
+      containsSolarPanels,
     };
+  }
+
+  static async cartContainsSolarPanels(items: CartShippingItem[]): Promise<boolean> {
+    const categoryIds = new Set<string>();
+    for (const item of items) {
+      const product = await ProductModel.getById(item.productId);
+      if (product?.category_id) categoryIds.add(product.category_id);
+    }
+    for (const categoryId of categoryIds) {
+      if (isSolarPanelCategory(await ProductCategoryModel.getById(categoryId))) return true;
+    }
+    return false;
   }
 
   /**

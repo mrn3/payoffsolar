@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import { FaSpinner, FaLock } from 'react-icons/fa';
 import type { AffiliateCode, CartItem, Product } from '@/lib/types';
 import { getPalletQuantity, getPalletUnitPrice, resolvePalletPricing } from '@/lib/utils/pallet';
+import type { DeliveryOption } from '@/lib/utils/deliveryOptions';
 
 interface PaymentFormProps {
   customerInfo: {
@@ -29,6 +30,8 @@ interface PaymentFormProps {
     warehouses?: Array<{ id: string; name: string; address: string }>;
   }>;
   selectedWarehouse?: { id: string; name: string; address: string } | null;
+  deliveryOption?: DeliveryOption | null;
+  deliveryOptionRequired?: boolean;
   onSuccess: (paymentIntentId: string) => void;
   onValidationError: (message: string) => void;
 }
@@ -41,7 +44,10 @@ interface PaymentIntentResponse {
   error?: string;
 }
 
-export default function PaymentForm({ customerInfo, shippingMethod, shippingCost, shippingMethods, selectedWarehouse, onSuccess, onValidationError }: PaymentFormProps) {
+export default function PaymentForm({
+  customerInfo, shippingMethod, shippingCost, shippingMethods, selectedWarehouse,
+  deliveryOption, deliveryOptionRequired, onSuccess, onValidationError,
+}: PaymentFormProps) {
   const stripe = useStripe();
   const elements = useElements();
   const { state, getTotalPrice, getTotalTax, clearCart, updateItemPrices, applyAffiliateCode } = useCart();
@@ -171,6 +177,12 @@ export default function PaymentForm({ customerInfo, shippingMethod, shippingCost
         onValidationError(message);
         return;
       }
+      if (deliveryOptionRequired && !deliveryOption) {
+        const message = 'Please choose how you will receive your delivery before proceeding with payment.';
+        setPaymentError(message);
+        onValidationError(message);
+        return;
+      }
     }
 
     setIsProcessing(true);
@@ -188,6 +200,7 @@ export default function PaymentForm({ customerInfo, shippingMethod, shippingCost
             method: shippingMethod,
             methodLabel: selectedMethod?.name || shippingMethod,
             cost: calculateShipping(),
+            deliveryOption: deliveryOptionRequired ? deliveryOption?.id : undefined,
           },
           customerInfo,
           affiliateCode: state.affiliateCode,

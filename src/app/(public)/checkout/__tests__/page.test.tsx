@@ -1,17 +1,21 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { onSuccessRef } = vi.hoisted(() => ({ onSuccessRef: { current: null as null | ((id: string) => void) } }));
+const { onSuccessRef, paymentPropsRef } = vi.hoisted(() => ({
+  onSuccessRef: { current: null as null | ((id: string) => void) },
+  paymentPropsRef: { current: null as null | Record<string, unknown> },
+}));
 
 vi.mock('@/lib/stripe', () => ({ STRIPE_CONFIG: { publishableKey: 'pk_test' } }));
 vi.mock('@stripe/stripe-js', () => ({ loadStripe: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('@stripe/react-stripe-js', () => ({ Elements: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/components/GoogleAnalytics', () => ({ trackBeginCheckout: vi.fn(), formatGAItem: vi.fn() }));
 vi.mock('@/components/checkout/PaymentForm', () => ({
-  default: ({ onSuccess }: { onSuccess: (id: string) => void }) => {
-    onSuccessRef.current = onSuccess;
+  default: (props: { onSuccess: (id: string) => void }) => {
+    onSuccessRef.current = props.onSuccess;
+    paymentPropsRef.current = props;
     return null;
   },
 }));
@@ -71,5 +75,45 @@ describe('checkout form persistence', () => {
 
     render(<CheckoutPage />);
     expect(screen.getByLabelText(/Email Address/)).toHaveValue('');
+  });
+});
+
+describe('solar panel delivery options', () => {
+  beforeEach(() => {
+    sessionStorage.setItem('payoffsolar-checkout-form', JSON.stringify({
+      data: { address: '1 Main St', city: 'Orem', state: 'UT', zip: '84057' }, updatedAt: 1,
+    }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        containsSolarPanels: true,
+        methods: [
+          { name: 'Warehouse Pickup', type: 'local_pickup', cost: 0, warehouses: [{ id: 'w1', name: 'West Jordan' }] },
+          { name: 'Pallet Freight Delivery', type: 'pallet_freight', cost: 255 },
+        ],
+      }),
+    }));
+  });
+
+  it('requires a delivery option only for delivery and adds its surcharge to shipping', async () => {
+    render(<CheckoutPage />);
+
+    const delivery = await screen.findByRole('radio', { name: /Pallet Freight Delivery/ });
+    expect(screen.queryByText(/commercial address with a loading dock/)).not.toBeInTheDocument();
+
+    await userEvent.click(delivery);
+    expect(screen.getByText('No additional cost')).toBeInTheDocument();
+    expect(screen.getAllByRole('radio', { name: /delivery address I have provided|shipping terminal/ })).toHaveLength(5);
+    expect(paymentPropsRef.current).toMatchObject({ shippingCost: 255, deliveryOptionRequired: true, deliveryOption: undefined });
+
+    await userEvent.click(screen.getByRole('radio', { name: /residential area and I require delivery with a liftgate/ }));
+    await waitFor(() => expect(paymentPropsRef.current).toMatchObject({
+      shippingCost: 405, deliveryOption: expect.objectContaining({ id: 'liftgate_residential' }),
+    }));
+    expect(screen.getByText('Includes $150.00 liftgate delivery')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('radio', { name: /Warehouse Pickup/ }));
+    expect(screen.queryByText('No additional cost')).not.toBeInTheDocument();
+    expect(paymentPropsRef.current).toMatchObject({ shippingCost: 0, deliveryOptionRequired: false, deliveryOption: undefined });
   });
 });
