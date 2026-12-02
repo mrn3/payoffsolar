@@ -12,6 +12,7 @@ interface ProductAutocompleteProps {
   required?: boolean;
   error?: boolean;
   disabled?: boolean;
+  includeInactive?: boolean;
 }
 
 export default function ProductAutocomplete({
@@ -22,7 +23,8 @@ export default function ProductAutocomplete({
   placeholder = 'Search for a product...',
   required = false,
   _error = false,
-  disabled = false
+  disabled = false,
+  includeInactive = false
 }: ProductAutocompleteProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [products, setProducts] = useState<Product[]>([]);
@@ -76,7 +78,10 @@ export default function ProductAutocomplete({
   const fetchProducts = async () => {
     try {
       setLoading(true);
-      const _response = await fetch('/api/products?limit=1000', {
+      const url = includeInactive
+        ? '/api/products?limit=1000&includeInactive=true'
+        : '/api/products?limit=1000';
+      const _response = await fetch(url, {
         credentials: 'include'
       });
       if (_response.ok) {
@@ -222,7 +227,14 @@ export default function ProductAutocomplete({
                 onClick={() => handleProductSelect(product)}
                 className="px-4 py-2 cursor-pointer hover:bg-gray-100 border-b border-gray-100 last:border-b-0"
               >
-                <div className="font-medium text-gray-900">{product.name}</div>
+                <div className="font-medium text-gray-900">
+                  {product.name}
+                  {!product.is_active && (
+                    <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600">
+                      Inactive
+                    </span>
+                  )}
+                </div>
                 <div className="text-sm text-gray-500">SKU: {product.sku}</div>
                 <div className="text-sm text-gray-500">{formatPrice(product.price)}</div>
               </div>

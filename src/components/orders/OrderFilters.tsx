@@ -138,6 +138,7 @@ export default function OrderFiltersComponent({
                 onChange={(productId) => handleFilterChange('productId', productId)}
                 className="block w-full rounded-md border-gray-300 shadow-sm focus:border-green-500 focus:ring-green-500 text-gray-900 text-sm"
                 placeholder="Filter by product..."
+                includeInactive
               />
             </div>
             <div>
