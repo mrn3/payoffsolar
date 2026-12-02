@@ -15,6 +15,7 @@ import {
   type InxpressDispatchResult,
   type InxpressPackageType,
   type InxpressQuoteOption,
+  type InxpressSenderOption,
   type InxpressShipmentRequest,
   type RawDispatchResponse,
   type RawQuoteResponse,
@@ -228,6 +229,18 @@ export const InxpressClient = {
       throw new InxpressError('No default sender address is configured in InXpress.');
     }
     return toAddress(res.defaultOriginAddress);
+  },
+
+  /** Every address in the WebshipX address book, default sender first. */
+  async getAddressBook(): Promise<InxpressSenderOption[]> {
+    const res = await request<Paged<RawAddress & { addressBookAddressId?: number; defaultSender?: boolean }> | null>(
+      'GET',
+      '/api/v3/customer/address?size=10000'
+    );
+    return (res?.content || [])
+      .filter(a => a.addressBookAddressId && a.address1 && (a.countryCode || 'US') === 'US')
+      .map(a => ({ id: Number(a.addressBookAddressId), isDefault: !!a.defaultSender, address: toAddress(a) }))
+      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.address.companyName.localeCompare(b.address.companyName));
   },
 
   /** Custom pallet package types (e.g. "37 SunPlus 445 W Solar Panels") with their class/NMFC. */

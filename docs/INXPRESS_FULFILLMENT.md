@@ -12,7 +12,11 @@ suggests a method based on the order's items:
 
 ## InXpress flow
 
-1. **Shipment** – the destination ZIP comes from the order's contact. When a ZIP covers several
+1. **Shipment** – **Ship from** is a dropdown of every location in the WebshipX address book, defaulting
+   to the account's default sender (American Warehouse Services). The list is cached for 10 minutes;
+   click **Refresh addresses** after adding or editing a location in WebshipX. Changing it clears any
+   quotes already fetched. The $100 partial pallet handling fee (below) only applies when shipping from
+   the default warehouse. The destination ZIP comes from the order's contact. When a ZIP covers several
    cities, the contact's city is preselected. Each solar panel line is matched to an InXpress
    custom package type by brand and wattage (e.g. "SunPlus 445 Watt…" → "37 SunPlus 445 W Solar
    Panels"). Each line ships the order's panel count (editable): as many full pallets as fit, plus
@@ -80,7 +84,7 @@ nothing is booked and the draft is left as "Pending Dispatch" in InXpress.
    mysql -u <user> -p <database> < migrations/add_order_tracking_fields.sql
    ```
 
-Package types, commodities (class/NMFC) and the default sender are managed in InXpress itself.
+Package types, commodities (class/NMFC), the address book and the default sender are managed in InXpress itself.
 To support a new panel, add a custom package type named `<panels per pallet> <Brand> <Watts> W
 Solar Panels` with its pallet dimensions and weight, plus a matching commodity.
 

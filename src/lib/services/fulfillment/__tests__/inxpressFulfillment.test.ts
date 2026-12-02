@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CostCategoryModel, CostItemModel, OrderFulfillmentModel, OrderModel, type OrderFulfillment } from '@/lib/models';
 import { InxpressClient } from '../inxpressClient';
-import { balanceProfit, bookInxpressShipment, refreshPackageTypes, resolveShipment, type BookingInput } from '../inxpressFulfillment';
+import { balanceProfit, bookInxpressShipment, getInxpressQuotes, refreshPackageTypes, refreshSenders, resolveShipment, type BookingInput } from '../inxpressFulfillment';
 import { DEFAULT_INXPRESS_NOTIFICATIONS } from '@/lib/fulfillment/inxpress';
 import { shipmentInputSchema } from '../schemas';
 
@@ -15,7 +15,7 @@ vi.mock('@/lib/models', () => ({
   CostItemModel: { getByOrderId: vi.fn(), update: vi.fn(), create: vi.fn(), delete: vi.fn() },
 }));
 vi.mock('../inxpressClient', () => ({
-  InxpressClient: { getDefaultSender: vi.fn(), getPackageTypes: vi.fn(), bookShipment: vi.fn(), getTracking: vi.fn(), getShipmentPricing: vi.fn() },
+  InxpressClient: { getDefaultSender: vi.fn(), getAddressBook: vi.fn(), getPackageTypes: vi.fn(), bookShipment: vi.fn(), getQuotes: vi.fn(), getTracking: vi.fn(), getShipmentPricing: vi.fn() },
   InxpressError: class extends Error {},
   InxpressConfigError: class extends Error {},
 }));
@@ -178,6 +178,32 @@ describe('bookInxpressShipment shipping cost', () => {
     expect(costRows.some(r => r.category_id === 'joseph-cat')).toBe(false);
     expect(amountOf('profit-cat')).toBe(4898 - 3108 - 113 - 640);
     expect(total()).toBe(4898);
+  });
+
+  it('ships from a chosen address book location without charging warehouse handling', async () => {
+    vi.mocked(OrderFulfillmentModel.getByOrderId).mockResolvedValue([]);
+    const other = { ...address, companyName: 'Solar Wholesale', address1: '6134 West 9790 South' };
+    vi.mocked(InxpressClient.getAddressBook).mockResolvedValue([{ id: 99, isDefault: false, address: other }]);
+    await refreshSenders();
+    useCostStore([
+      { id: 'materials', category_id: 'materials-cat', amount: 3108 },
+      { id: 'warehouse', category_id: 'warehouse-cat', amount: 13 },
+      { id: 'profit', category_id: 'profit-cat', amount: 851 },
+    ], 4898);
+
+    await bookInxpressShipment('order-1', { ...input, shipment: { ...input.shipment, senderId: 99, lines: [{ packageTypeId: 2291, panels: 41 }] } });
+
+    expect(vi.mocked(InxpressClient.bookShipment).mock.calls[0][0]).toEqual(other);
+    expect(InxpressClient.getDefaultSender).not.toHaveBeenCalled();
+    expect(amountOf('warehouse-cat')).toBe(13);
+  });
+
+  it('refreshes the address book once, then rejects a sender that is not in it', async () => {
+    vi.mocked(InxpressClient.getAddressBook).mockResolvedValue([]);
+    vi.mocked(InxpressClient.getQuotes).mockResolvedValue([]);
+
+    await expect(getInxpressQuotes({ ...input.shipment, senderId: 12345 })).rejects.toThrow('no longer in your WebshipX address book');
+    expect(InxpressClient.getQuotes).not.toHaveBeenCalled();
   });
 
   it('adds no warehouse handling for full pallets only, but still drops local delivery', async () => {

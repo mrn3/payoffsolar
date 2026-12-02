@@ -21,6 +21,7 @@ export const shipmentInputSchema = z.object({
     .min(1, 'Add at least one pallet to ship'),
   accessorials: z.array(z.enum(['LIFTGATE_DELIVERY', 'RESIDENTIAL', 'LIFTGATE_PICKUP'])).default([]),
   pickupDate: dateString,
+  senderId: z.coerce.number().int().positive().optional(),
 });
 
 const addressSchema = z.object({

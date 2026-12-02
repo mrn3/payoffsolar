@@ -10,6 +10,7 @@ import { getCarrierTrackingUrl } from '@/lib/fulfillment/carrierTracking';
 import {
   DEFAULT_INXPRESS_NOTIFICATIONS,
   INXPRESS_ACCESSORIALS,
+  formatSenderLabel,
   freightLinesForPanels,
   matchPackageType,
   partialPalletHandlingCost,
@@ -20,6 +21,7 @@ import {
   type InxpressNotificationSettings,
   type InxpressPackageType,
   type InxpressQuoteOption,
+  type InxpressSenderOption,
 } from '@/lib/fulfillment/inxpress';
 import type { InxpressFulfillmentSetup, SuggestedFreightLine } from '@/lib/services/fulfillment/inxpressFulfillment';
 
@@ -98,6 +100,8 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
   const [lines, setLines] = useState<SuggestedFreightLine[]>([]);
   const [accessorials, setAccessorials] = useState<InxpressAccessorial[]>([]);
   const [pickupDate, setPickupDate] = useState('');
+  // null ships from the account's default sender (American Warehouse Services)
+  const [senderId, setSenderId] = useState<number | null>(null);
 
   const [quotes, setQuotes] = useState<InxpressQuoteOption[]>([]);
   const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
@@ -114,6 +118,11 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
 
   const selectedQuote = quotes.find(q => q.id === selectedQuoteId) || null;
   const packageTypes = useMemo(() => setup?.packageTypes ?? [], [setup]);
+  const senders = useMemo(() => setup?.senders ?? [], [setup]);
+  const defaultSender = senders.find(s => s.isDefault) ?? null;
+  const selectedSender = senders.find(s => s.id === senderId) ?? defaultSender;
+  const shipFrom = senders.find(sender => sender.id === senderId)?.address ?? setup?.sender ?? null;
+  const shipsFromWarehouse = senderId === null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -135,6 +144,7 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
       setLines(data.lines);
       setAccessorials(data.accessorials);
       setPickupDate(data.pickupDate);
+      setSenderId(null);
       setReceiver(data.receiver);
       setReadyTime(data.readyTime);
       setCloseTime(data.closeTime);
@@ -190,6 +200,25 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
     }
   };
 
+  const reloadSenders = async () => {
+    setError(null);
+    setBusy('Refreshing WebshipX address book…');
+    try {
+      const { senders: fresh } = await api<{ senders: InxpressSenderOption[] }>('/api/fulfillment/inxpress/senders', { method: 'POST' });
+      setSetup(prev => (prev ? { ...prev, senders: fresh } : prev));
+      if (senderId !== null && !fresh.some(s => s.id === senderId)) {
+        setSenderId(null);
+        toast('The selected address is no longer in WebshipX, so the default was restored');
+      } else {
+        toast.success(`Loaded ${fresh.length} address${fresh.length === 1 ? '' : 'es'}`);
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const updateLine = (key: string, patch: Partial<SuggestedFreightLine>) => {
     setLines(prev => prev.map(line => (line.key === key ? { ...line, ...patch } : line)));
   };
@@ -217,6 +246,7 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
     lines: lines.map(l => ({ packageTypeId: l.packageTypeId, panels: l.panels, pallets: l.pallets, label: l.label })),
     accessorials,
     pickupDate,
+    senderId: senderId ?? undefined,
   });
 
   const getQuotes = async () => {
@@ -380,10 +410,44 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                 )}
 
                 <section>
-                  <h4 className="mb-2 text-sm font-semibold text-gray-900">Ship from</h4>
-                  <p className="text-sm text-gray-600">
-                    {setup.sender.companyName}, {setup.sender.address1}, {setup.sender.city}, {setup.sender.stateCode} {setup.sender.postalCode}
-                  </p>
+                  <div className="mb-2 flex items-center justify-between">
+                    <h4 className="text-sm font-semibold text-gray-900">Ship from</h4>
+                    {senders.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={reloadSenders}
+                        disabled={!!busy}
+                        className="inline-flex items-center text-xs font-medium text-gray-600 hover:text-gray-900 disabled:opacity-50"
+                        title="Reload the address book from WebshipX"
+                      >
+                        <FaSyncAlt className={`mr-1 h-3 w-3 ${busy?.startsWith('Refreshing WebshipX') ? 'animate-spin' : ''}`} />
+                        Refresh addresses
+                      </button>
+                    )}
+                  </div>
+                  {senders.length > 0 ? (
+                    <select
+                      className={inputClass}
+                      value={selectedSender?.id ?? ''}
+                      onChange={e => {
+                        const id = Number(e.target.value);
+                        setSenderId(id === defaultSender?.id ? null : id);
+                        setQuotes([]);
+                        setSelectedQuoteId(null);
+                      }}
+                      aria-label="Ship from"
+                    >
+                      {!defaultSender && <option value="">{formatSenderLabel(setup.sender)}</option>}
+                      {senders.map(s => (
+                        <option key={s.id} value={s.id}>
+                          {formatSenderLabel(s.address)}
+                          {s.isDefault ? ' (default)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-sm text-gray-600">{formatSenderLabel(setup.sender)}</p>
+                  )}
                 </section>
 
                 <section>
@@ -606,7 +670,7 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                     <div className="text-xs text-gray-500">
                       {setup.fulfillments.length > 0 ? 'Adds' : 'Records'} ${Math.round(selectedQuote.price)} {setup.fulfillments.length > 0 ? 'to the' : 'as the'} Shipping cost and rebalances Matt Profit
                     </div>
-                    {handlingCost > 0 && (
+                    {handlingCost > 0 && shipsFromWarehouse && (
                       <div className="text-xs text-gray-500">Adds ${handlingCost} to American Warehouse for packing the partial pallet</div>
                     )}
                     {setup.localDeliveryCost > 0 && (
@@ -619,14 +683,14 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                   <div>
                     <h4 className="mb-2 text-sm font-semibold text-gray-900">Sender</h4>
                     <div className="text-sm leading-6 text-gray-700">
-                      <div>{setup.sender.companyName}</div>
-                      <div>{setup.sender.address1}</div>
+                      <div>{shipFrom!.companyName}</div>
+                      <div>{shipFrom!.address1}</div>
                       <div>
-                        {setup.sender.city}, {setup.sender.stateCode} {setup.sender.postalCode}
+                        {shipFrom!.city}, {shipFrom!.stateCode} {shipFrom!.postalCode}
                       </div>
-                      <div className="mt-2">{setup.sender.contactName}</div>
-                      <div>{setup.sender.email}</div>
-                      <div>{setup.sender.phone}</div>
+                      <div className="mt-2">{shipFrom!.contactName}</div>
+                      <div>{shipFrom!.email}</div>
+                      <div>{shipFrom!.phone}</div>
                     </div>
                   </div>
                   <div>

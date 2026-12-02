@@ -15,6 +15,17 @@ export interface InxpressAddress {
   email: string;
 }
 
+/** An entry in the WebshipX address book that can be used as the ship-from address. */
+export interface InxpressSenderOption {
+  id: number;
+  // The account's default sender (American Warehouse Services)
+  isDefault: boolean;
+  address: InxpressAddress;
+}
+
+export const formatSenderLabel = (a: InxpressAddress) =>
+  [a.companyName, a.address1, a.city, `${a.stateCode} ${a.postalCode}`.trim()].filter(Boolean).join(', ');
+
 export interface InxpressPackageType {
   id: number;
   name: string;

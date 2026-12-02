@@ -26,6 +26,7 @@ import {
   type InxpressNotificationSettings,
   type InxpressPackageType,
   type InxpressQuoteOption,
+  type InxpressSenderOption,
   type InxpressShipmentRequest,
 } from '@/lib/fulfillment/inxpress';
 import { normalizeCarrierName } from '@/lib/fulfillment/carrierTracking';
@@ -63,7 +64,32 @@ export async function refreshPackageTypes(): Promise<InxpressPackageType[]> {
   return packageTypesCache.data;
 }
 
+let sendersCache: { data: InxpressSenderOption[]; at: number } | null = null;
+
+async function getSenders(): Promise<InxpressSenderOption[]> {
+  if (!sendersCache || Date.now() - sendersCache.at > PACKAGE_TYPES_TTL_MS) {
+    sendersCache = { data: await InxpressClient.getAddressBook(), at: Date.now() };
+  }
+  return sendersCache.data;
+}
+
+/** Re-read the WebshipX address book, e.g. right after adding or editing a location there. */
+export async function refreshSenders(): Promise<InxpressSenderOption[]> {
+  sendersCache = { data: await InxpressClient.getAddressBook(), at: Date.now() };
+  return sendersCache.data;
+}
+
 export class FulfillmentInputError extends Error {}
+
+/** The ship-from address for a shipment: the chosen address book entry, or the account's default sender. */
+async function resolveSender(senderId?: number | null): Promise<{ address: InxpressAddress; isDefault: boolean }> {
+  if (!senderId) return { address: await InxpressClient.getDefaultSender(), isDefault: true };
+  let option = (await getSenders()).find(s => s.id === senderId);
+  // The cached list may predate an address added in WebshipX
+  if (!option) option = (await refreshSenders()).find(s => s.id === senderId);
+  if (!option) throw new FulfillmentInputError('That ship-from address is no longer in your WebshipX address book. Refresh the list and choose again.');
+  return { address: option.address, isDefault: option.isDefault };
+}
 
 export interface FreightLineInput {
   packageTypeId: number;
@@ -79,6 +105,8 @@ export interface ShipmentInput {
   lines: FreightLineInput[];
   accessorials: InxpressAccessorial[];
   pickupDate: string;
+  // WebshipX address book id of the ship-from address; the default sender when omitted
+  senderId?: number | null;
 }
 
 export interface SuggestedFreightLine {
@@ -93,6 +121,7 @@ export interface SuggestedFreightLine {
 export interface InxpressFulfillmentSetup {
   order: { id: string; shortId: string; status: string; total: number; contactName: string };
   sender: InxpressAddress;
+  senders: InxpressSenderOption[];
   receiver: InxpressAddress;
   destinationZip: string;
   cityOptions: InxpressCityOption[];
@@ -127,8 +156,13 @@ async function loadOrder(orderId: string): Promise<OrderWithItems> {
 export async function getInxpressFulfillmentSetup(orderId: string): Promise<InxpressFulfillmentSetup> {
   const order = await loadOrder(orderId);
   const contact = order.contact_id ? await ContactModel.getById(order.contact_id) : null;
-  const [sender, packageTypes, fulfillments, costItems] = await Promise.all([
+  const [sender, senders, packageTypes, fulfillments, costItems] = await Promise.all([
     InxpressClient.getDefaultSender(),
+    // The dropdown is optional: without the address book the order still ships from the default sender
+    getSenders().catch(error => {
+      console.error('Failed to load the InXpress address book:', error);
+      return [] as InxpressSenderOption[];
+    }),
     getPackageTypes(),
     OrderFulfillmentModel.getByOrderId(orderId),
     CostItemModel.getByOrderId(orderId),
@@ -186,6 +220,7 @@ export async function getInxpressFulfillmentSetup(orderId: string): Promise<Inxp
       contactName: name,
     },
     sender,
+    senders,
     receiver,
     destinationZip,
     cityOptions,
@@ -229,8 +264,8 @@ export async function resolveShipment(input: ShipmentInput): Promise<InxpressShi
 
 export async function getInxpressQuotes(input: ShipmentInput): Promise<InxpressQuoteOption[]> {
   const shipment = await resolveShipment(input);
-  const sender = await InxpressClient.getDefaultSender();
-  return InxpressClient.getQuotes(sender, shipment);
+  const { address } = await resolveSender(input.senderId);
+  return InxpressClient.getQuotes(address, shipment);
 }
 
 export interface BookingInput {
@@ -332,7 +367,7 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
   };
 
   const previous = await OrderFulfillmentModel.getByOrderId(orderId);
-  const sender = await InxpressClient.getDefaultSender();
+  const { address: sender, isDefault: shipsFromWarehouse } = await resolveSender(input.shipment.senderId);
   const dispatched = await InxpressClient.bookShipment(sender, booking);
 
   // The carrier is booked at this point, so record it even if bookkeeping below fails
@@ -372,6 +407,7 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
       pickup_number: result.pickupNumber || null,
       pickup_date: shipment.pickupDate,
       details: {
+        sender: { companyName: sender.companyName, address1: sender.address1, city: sender.city, stateCode: sender.stateCode, postalCode: sender.postalCode },
         destination: shipment.destination,
         lines: shipment.lines.map(l => ({
           packageType: l.packageTypeName,
@@ -401,7 +437,8 @@ export async function bookInxpressShipment(orderId: string, input: BookingInput)
     warnings.push(`Shipment booked but the $${shippingCost} shipping cost could not be recorded on the order.`);
   }
 
-  const handlingCost = partialPalletHandlingCost(shipment.lines);
+  // Hand-packing partial pallets is billed by the default warehouse, so it doesn't apply to other locations
+  const handlingCost = shipsFromWarehouse ? partialPalletHandlingCost(shipment.lines) : 0;
   if (handlingCost > 0) {
     try {
       await applyCost(orderId, WAREHOUSE_COST_CATEGORY, 'Warehouse handling', handlingCost, 'add');

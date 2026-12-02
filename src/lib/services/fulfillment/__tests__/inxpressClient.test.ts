@@ -101,3 +101,24 @@ describe('InxpressClient.bookShipment', () => {
     expect(calls.some(c => c.url.includes('/shipment/dispatch'))).toBe(false);
   });
 });
+
+describe('InxpressClient.getAddressBook', () => {
+  beforeEach(() => __resetInxpressTokenCache());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists address book entries with the default sender first', async () => {
+    const entry = (id: number, companyName: string, defaultSender: boolean, extra = {}) =>
+      ({ addressBookAddressId: id, companyName, address1: '1 Main', city: 'SALT LAKE CITY', stateCode: 'UT', postalCode: '84104', countryCode: 'US', defaultSender, ...extra });
+    mockInxpress({
+      'GET /api/v3/customer/address': () =>
+        json({ content: [entry(1, 'Solar Wholesale', false), entry(2, 'American Warehouse Services', true), entry(3, 'No Street', false, { address1: '' })] }),
+    });
+
+    const book = await InxpressClient.getAddressBook();
+
+    expect(book.map(b => [b.id, b.isDefault, b.address.companyName])).toEqual([
+      [2, true, 'American Warehouse Services'],
+      [1, false, 'Solar Wholesale'],
+    ]);
+  });
+});
