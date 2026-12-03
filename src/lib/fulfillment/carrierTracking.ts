@@ -21,6 +21,7 @@ export const FREIGHT_CARRIERS: FreightCarrier[] = [
   { name: 'Total Transport', match: /\btotal\s*transport/i, trackingUrl: () => 'https://www.total-transportation.com/trackandtrace' },
   { name: 'Saia', match: /\bsaia\b/i, trackingUrl: pro => `https://saia.com/track/details;pro=${pro}` },
   { name: 'Averitt', match: /\baveritt\b/i, trackingUrl: pro => `https://tools.averitt.com/tracking/trackLTLById?trackPro=${pro}` },
+  { name: 'Old Dominion', match: /\bold\s*dominion\b|\bodfl\b/i, trackingUrl: pro => `https://www.odfl.com/us/en/tools/trace-track-ltl-freight.html?proNumbers=${pro}` },
 ];
 
 export function findFreightCarrier(name?: string | null): FreightCarrier | null {

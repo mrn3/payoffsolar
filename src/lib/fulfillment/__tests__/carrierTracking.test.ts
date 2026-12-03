@@ -16,12 +16,14 @@ describe('getCarrierTrackingUrl', () => {
     ['Total Transportation', '9', 'https://www.total-transportation.com/trackandtrace'],
     ['SAIA.', '121913741600', 'https://saia.com/track/details;pro=121913741600'],
     ['Averitt Express', '9', 'https://tools.averitt.com/tracking/trackLTLById?trackPro=9'],
+    ['Old Dominion Freight Line.', '59749398042', 'https://www.odfl.com/us/en/tools/trace-track-ltl-freight.html?proNumbers=59749398042'],
+    ['ODFL', '9', 'https://www.odfl.com/us/en/tools/trace-track-ltl-freight.html?proNumbers=9'],
   ])('%s', (carrier, pro, url) => {
     expect(getCarrierTrackingUrl(carrier, pro)).toBe(url);
   });
 
   it('needs both a known carrier and a PRO number', () => {
-    expect(getCarrierTrackingUrl('Old Dominion Freight Line.', '123')).toBeNull();
+    expect(getCarrierTrackingUrl('Unknown Freight Co.', '123')).toBeNull();
     expect(getCarrierTrackingUrl('Saia', '  ')).toBeNull();
     expect(getCarrierTrackingUrl('', '123')).toBeNull();
   });
@@ -35,6 +37,7 @@ describe('normalizeCarrierName', () => {
   it('maps InXpress carrier names to the canonical name, or strips trailing dots', () => {
     expect(normalizeCarrierName('SAIA.')).toBe('Saia');
     expect(normalizeCarrierName('Tforce Freight ')).toBe('TForce');
-    expect(normalizeCarrierName('Old Dominion Freight Line.')).toBe('Old Dominion Freight Line');
+    expect(normalizeCarrierName('Old Dominion Freight Line.')).toBe('Old Dominion');
+    expect(normalizeCarrierName('Unknown Freight Co.')).toBe('Unknown Freight Co');
   });
 });
