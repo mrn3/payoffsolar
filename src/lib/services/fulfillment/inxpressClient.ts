@@ -110,7 +110,8 @@ interface ErrorBody {
 
 function extractErrorMessage(body: unknown, fallback: string): string {
   if (!body) return fallback;
-  if (typeof body === 'string') return body.slice(0, 500) || fallback;
+  // Gateway errors (e.g. 502 Bad Gateway) come back as HTML pages
+  if (typeof body === 'string') return /^\s*</.test(body) ? fallback : body.slice(0, 500) || fallback;
   const b = body as ErrorBody;
   const fromErrors = Array.isArray(b.errors)
     ? b.errors.map(e => (typeof e === 'string' ? e : e?.message)).filter(Boolean).join('; ')
@@ -148,7 +149,10 @@ async function request<T>(method: string, path: string, body?: unknown, retried 
   }
 
   if (!res.ok) {
-    throw new InxpressError(extractErrorMessage(parsed, `InXpress request failed (${res.status})`), res.status);
+    const fallback = res.status >= 500
+      ? `InXpress is temporarily unavailable (${[res.status, res.statusText].filter(Boolean).join(' ')}).`
+      : `InXpress request failed (${res.status})`;
+    throw new InxpressError(extractErrorMessage(parsed, fallback), res.status);
   }
   // v1 endpoints wrap responses and report failures in the body
   if (parsed && typeof parsed === 'object' && (parsed as ErrorBody).success === false) {
@@ -334,20 +338,26 @@ export const InxpressClient = {
    * shipment and review details, then dispatch (which books the carrier pickup).
    */
   async bookShipment(sender: InxpressAddress, booking: InxpressBookingRequest): Promise<InxpressDispatchResult> {
-    const draft = await request<{ id?: number; data?: { id?: number } } | null>(
-      'POST',
-      '/api/v1/freight-shipment',
-      buildDraftShipment(sender, booking)
-    );
+    let draft: { id?: number; data?: { id?: number } } | null;
+    try {
+      draft = await request('POST', '/api/v1/freight-shipment', buildDraftShipment(sender, booking));
+    } catch (error) {
+      if (error instanceof InxpressError) {
+        throw new InxpressError(`${error.message} Nothing was booked, so it is safe to try again.`, error.status);
+      }
+      throw error;
+    }
     const shipmentId = Number(draft?.data?.id ?? draft?.id);
     if (!shipmentId) {
       throw new InxpressError('InXpress did not return a shipment id for the draft shipment.');
     }
 
+    let dispatching = false;
     try {
       await request('PUT', `/api/v1/freight-shipment/${shipmentId}`, buildAddressUpdate(sender, booking.receiver));
       await request('PUT', `/api/v1/freight-shipment/${shipmentId}`, buildShipmentDetailsUpdate(booking));
       await request('PUT', `/api/v1/freight-shipment/${shipmentId}`, buildReviewUpdate(shipmentId, booking));
+      dispatching = true;
       const dispatched = await request<RawDispatchResponse | null>(
         'POST',
         '/api/v3/shipment/dispatch',
@@ -356,10 +366,11 @@ export const InxpressClient = {
       return parseDispatchResponse(dispatched, shipmentId);
     } catch (error) {
       if (error instanceof InxpressError) {
-        throw new InxpressError(
-          `${error.message} (draft shipment ${shipmentId} was left pending in InXpress)`,
-          error.status
-        );
+        // A server error on dispatch doesn't mean the pickup wasn't booked
+        const suffix = dispatching && (error.status ?? 0) >= 500
+          ? `InXpress may still have booked shipment ${shipmentId}. Check WebshipX History before booking again.`
+          : `(draft shipment ${shipmentId} was left pending in InXpress)`;
+        throw new InxpressError(`${error.message} ${suffix}`, error.status);
       }
       throw error;
     }

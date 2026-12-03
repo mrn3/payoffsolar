@@ -100,6 +100,33 @@ describe('InxpressClient.bookShipment', () => {
     expect(error.message).toMatch(/Invalid address.*draft shipment 42/);
     expect(calls.some(c => c.url.includes('/shipment/dispatch'))).toBe(false);
   });
+
+  it('reports a gateway error page on the draft step as a readable, nothing-booked error', async () => {
+    const calls = mockInxpress({
+      'POST /api/v1/freight-shipment': () => new Response(
+        '<html> <head><title>502 Bad Gateway</title></head> <body></body> </html>',
+        { status: 502, statusText: 'Bad Gateway' }
+      ),
+    });
+
+    const error = await InxpressClient.bookShipment(address, booking).catch(e => e);
+    expect(error.message).toBe('InXpress is temporarily unavailable (502 Bad Gateway). Nothing was booked, so it is safe to try again.');
+    expect(calls.some(c => c.url.includes('/shipment/dispatch'))).toBe(false);
+  });
+
+  it('warns that the pickup may be booked when dispatch itself hits a server error', async () => {
+    mockInxpress({
+      'POST /api/v1/freight-shipment': () => json({ success: true, data: { id: 42 } }),
+      'PUT /api/v1/freight-shipment/42': () => json({ success: true }),
+      'POST /api/v3/shipment/dispatch': () => new Response('<html>504 Gateway Time-out</html>', { status: 504 }),
+    });
+
+    const error = await InxpressClient.bookShipment(address, booking).catch(e => e);
+    expect(error.message).toBe(
+      'InXpress is temporarily unavailable (504). ' +
+      'InXpress may still have booked shipment 42. Check WebshipX History before booking again.'
+    );
+  });
 });
 
 describe('InxpressClient.getAddressBook', () => {
