@@ -6,6 +6,8 @@ import { ProductCostBreakdownModel } from '@/lib/models';
 import { getOne, withTransaction } from '@/lib/mysql/connection';
 import { getDeliveryOption } from '@/lib/utils/deliveryOptions';
 
+const DEFAULT_WAREHOUSE_NAME = 'American Warehouse';
+
 const itemsSchema = z.array(z.object({
   product_id: z.string().min(1),
   quantity: z.number().int().positive().safe(),
@@ -171,11 +173,21 @@ export async function createOnlineOrder(payment: Stripe.PaymentIntent): Promise<
          VALUES (?, ?, 'Stripe', ?, ?, ?)`,
         [orderId, paymentDate, details.totalCents / 100, payment.id, `Online payment - Payment ID: ${payment.id}`]
       );
-      for (const item of details.items) {
-        await connection.execute(
-          'INSERT INTO order_items (order_id, product_id, quantity, price) VALUES (?, ?, ?, ?)',
-          [orderId, item.product_id, item.quantity, item.price]
+      // Default each line to American Warehouse Services when it stocks the product,
+      // matching the options offered by the order editor's warehouse dropdown.
+      const insertItem = async (productId: string, quantity: number, price: number) => {
+        const [warehouses] = await connection.execute<(RowDataPacket & { warehouse_id: string })[]>(
+          `SELECT i.warehouse_id FROM inventory i JOIN warehouses w ON w.id = i.warehouse_id
+           WHERE i.product_id = ? AND i.quantity > 0 AND w.name LIKE ? ORDER BY i.quantity DESC LIMIT 1`,
+          [productId, `${DEFAULT_WAREHOUSE_NAME}%`]
         );
+        await connection.execute(
+          'INSERT INTO order_items (order_id, product_id, quantity, price, warehouse_id) VALUES (?, ?, ?, ?, ?)',
+          [orderId, productId, quantity, price, warehouses[0]?.warehouse_id ?? null]
+        );
+      };
+      for (const item of details.items) {
+        await insertItem(item.product_id, item.quantity, item.price);
       }
       for (const [name, sku, cents] of [
         ['Shipping', 'shipping', details.shippingCents],
@@ -189,10 +201,7 @@ export async function createOnlineOrder(payment: Stripe.PaymentIntent): Promise<
         const [products] = await connection.execute<(RowDataPacket & { id: string })[]>(
           'SELECT id FROM products WHERE sku = ?', [sku]
         );
-        await connection.execute(
-          'INSERT INTO order_items (order_id, product_id, quantity, price) VALUES (?, ?, 1, ?)',
-          [orderId, products[0].id, cents / 100]
-        );
+        await insertItem(products[0].id, 1, cents / 100);
       }
       const findCategory = async (name: string): Promise<string> => {
         const [categories] = await connection.execute<(RowDataPacket & { id: string })[]>(

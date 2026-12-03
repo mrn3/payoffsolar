@@ -43,6 +43,9 @@ beforeEach(() => {
     if (sql.startsWith('SELECT id FROM contacts')) return [[{ id: 'contact-1' }]];
     if (sql.startsWith('SELECT id FROM products')) return [[{ id: params[0] }]];
     if (sql.startsWith('SELECT id FROM cost_categories')) return [[{ id: params[0] }]];
+    if (sql.startsWith('SELECT i.warehouse_id')) {
+      return [params[0] === 'tax' ? [] : [{ warehouse_id: 'american-warehouse' }]];
+    }
     return [{}];
   });
 });
@@ -91,10 +94,10 @@ describe('persisting online checkout orders', () => {
       ['order-1', 'contact-1', 4898, '2026-11-28', 'Online order - Payment ID: pi_checkout', null]);
     const lines = execute.mock.calls.filter(([sql]) => sql.startsWith('INSERT INTO order_items')).map(([, values]) => values);
     expect(lines).toEqual([
-      ['order-1', 'panel-1', 37, 114],
-      ['order-1', 'shipping', 680],
+      ['order-1', 'panel-1', 37, 114, 'american-warehouse'],
+      ['order-1', 'shipping', 1, 680, 'american-warehouse'],
     ]);
-    expect(lines.reduce((sum, row) => sum + (row.length === 4 ? row[2] * row[3] : row[2]), 0)).toBe(4898);
+    expect(lines.reduce((sum, row) => sum + row[2] * row[3], 0)).toBe(4898);
     expect(execute).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO payments'),
       ['order-1', '2026-11-28', 4898, 'pi_checkout', 'Online payment - Payment ID: pi_checkout']);
     const costs = execute.mock.calls.filter(([sql]) => sql.startsWith('INSERT INTO cost_items')).map(([, values]) => values);
@@ -104,6 +107,17 @@ describe('persisting online checkout orders', () => {
       ['order-1', 'Matt Profit', 856.66],
     ]);
     expect(costs.reduce((sum, row) => sum + row[2], 0)).toBe(4898);
+  });
+
+  it('defaults lines to American Warehouse only where it stocks the product', async () => {
+    const intent = payment({ amount: 490000, amount_received: 490000 });
+    intent.metadata.tax = '2';
+    await createOnlineOrder(intent);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining('SELECT i.warehouse_id'), ['panel-1', 'American Warehouse%']);
+    const lines = execute.mock.calls.filter(([sql]) => sql.startsWith('INSERT INTO order_items')).map(([, values]) => values);
+    expect(lines.map(row => [row[1], row[4]])).toEqual([
+      ['panel-1', 'american-warehouse'], ['shipping', 'american-warehouse'], ['tax', null],
+    ]);
   });
 
   it('stores the delivery option chosen at checkout on the order', async () => {
