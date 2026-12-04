@@ -449,14 +449,20 @@ export default function CheckoutPage() {
                       id="email"
                       name="email"
                       required
+                      autoComplete="email"
+                      aria-describedby="email-help"
                       value={formData.email}
                       onChange={handleInputChange}
                       className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent ${
                         formErrors.email ? 'border-red-300 bg-red-50' : 'border-gray-300'
                       }`}
                     />
-                    {formErrors.email && (
+                    {formErrors.email ? (
                       <p className="mt-1 text-sm text-red-600">{formErrors.email}</p>
+                    ) : (
+                      <p id="email-help" className="mt-1 text-xs text-gray-500">
+                        We&apos;ll send delivery notifications here, and you can use it to log in to see your order history.
+                      </p>
                     )}
                   </div>
                   <div>
