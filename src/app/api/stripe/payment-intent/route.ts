@@ -4,6 +4,7 @@ import stripe, { formatAmountForStripe } from '@/lib/stripe';
 import { AffiliateCodeModel, ProductCategoryModel, ProductModel, type AffiliateCode, type CartItem } from '@/lib/models';
 import { getPalletQuantity, getPalletUnitPrice, resolvePalletPricing } from '@/lib/utils/pallet';
 import { getDeliveryOption } from '@/lib/utils/deliveryOptions';
+import { isValidPhoneNumber } from '@/lib/utils/phone';
 
 const cartItemsSchema = z.array(z.object({
   product_id: z.string().min(1),
@@ -28,6 +29,13 @@ export async function POST(request: NextRequest) {
     if (!customerInfo || !customerInfo.email) {
       return NextResponse.json(
         { error: 'Customer email is required' },
+        { status: 400 }
+      );
+    }
+
+    if (typeof customerInfo.phone !== 'string' || !isValidPhoneNumber(customerInfo.phone)) {
+      return NextResponse.json(
+        { error: 'A valid customer phone number is required' },
         { status: 400 }
       );
     }

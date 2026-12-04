@@ -41,7 +41,7 @@ const request = (items: unknown = [savedItem], extra: Record<string, unknown> = 
     body: JSON.stringify({
       items,
       shipping: { method: 'standard', cost: 10 },
-      customerInfo: { email: 'customer@example.test', firstName: 'Solar', lastName: 'Buyer' },
+      customerInfo: { email: 'customer@example.test', firstName: 'Solar', lastName: 'Buyer', phone: '(801) 555-0123' },
       ...extra,
     }),
   })
@@ -59,6 +59,15 @@ afterEach(() => {
 });
 
 describe('checkout payment pricing', () => {
+  it.each([undefined, '', '555-0123'])('rejects a missing or invalid phone number (%j)', async (phone) => {
+    const response = await POST(request(undefined, {
+      customerInfo: { email: 'customer@example.test', firstName: 'Solar', lastName: 'Buyer', phone },
+    }));
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/phone/i);
+    expect(createPaymentIntent).not.toHaveBeenCalled();
+  });
   it.each([150, 60])('uses the current price of %s instead of a saved cart price', async (price) => {
     getProduct.mockResolvedValue({ ...product, price });
 

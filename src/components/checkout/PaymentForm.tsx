@@ -9,6 +9,7 @@ import { FaSpinner, FaLock } from 'react-icons/fa';
 import type { AffiliateCode, CartItem, Product } from '@/lib/types';
 import { getPalletQuantity, getPalletUnitPrice, resolvePalletPricing } from '@/lib/utils/pallet';
 import type { DeliveryOption } from '@/lib/utils/deliveryOptions';
+import { isValidPhoneNumber } from '@/lib/utils/phone';
 
 interface PaymentFormProps {
   customerInfo: {
@@ -150,6 +151,13 @@ export default function PaymentForm({
     // Validate required customer info
     if (!customerInfo.email || !customerInfo.firstName || !customerInfo.lastName) {
       const message = 'Please fill in all required customer information before proceeding with payment.';
+      setPaymentError(message);
+      onValidationError(message);
+      return;
+    }
+
+    if (!isValidPhoneNumber(customerInfo.phone || '')) {
+      const message = 'Please enter a valid phone number (a mobile number that can receive texts is preferred) before proceeding with payment.';
       setPaymentError(message);
       onValidationError(message);
       return;

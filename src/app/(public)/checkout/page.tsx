@@ -15,6 +15,7 @@ import { LimitedAccessButton, LimitedAccessPanel } from '@/components/checkout/L
 import { describePalletLine, getCartItemKey } from '@/lib/utils/pallet';
 import { clearCheckoutForm, restoreCheckoutForm, saveCheckoutForm } from '@/lib/utils/checkoutStorage';
 import { DELIVERY_OPTIONS, getDeliveryOption, isDeliveryMethod } from '@/lib/utils/deliveryOptions';
+import { isValidPhoneNumber } from '@/lib/utils/phone';
 // Removed direct import of ShippingService to avoid client-side Node.js module issues
 
 interface CheckoutFormData {
@@ -328,6 +329,8 @@ export default function CheckoutPage() {
     if (!formData.email) errors.email = 'Email is required';
     if (!formData.firstName) errors.firstName = 'First name is required';
     if (!formData.lastName) errors.lastName = 'Last name is required';
+    if (!formData.phone.trim()) errors.phone = 'Phone number is required';
+    else if (!isValidPhoneNumber(formData.phone)) errors.phone = 'Enter a 10-digit US phone number';
 
     // Check shipping method requirements
     const selectedMethod = shippingMethods.find(method =>
@@ -458,16 +461,30 @@ export default function CheckoutPage() {
                   </div>
                   <div>
                     <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-1">
-                      Phone Number
+                      Phone Number *
                     </label>
                     <input
                       type="tel"
                       id="phone"
                       name="phone"
+                      required
+                      autoComplete="tel"
+                      inputMode="tel"
+                      placeholder="Mobile number preferred"
+                      aria-describedby="phone-help"
                       value={formData.phone}
                       onChange={handleInputChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                      className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent ${
+                        formErrors.phone ? 'border-red-300 bg-red-50' : 'border-gray-300'
+                      }`}
                     />
+                    {formErrors.phone ? (
+                      <p className="mt-1 text-sm text-red-600">{formErrors.phone}</p>
+                    ) : (
+                      <p id="phone-help" className="mt-1 text-xs text-gray-500">
+                        Please use a mobile number that can receive texts so we can send order and delivery updates.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label htmlFor="firstName" className="block text-sm font-medium text-gray-700 mb-1">

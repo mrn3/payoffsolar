@@ -37,7 +37,7 @@ const affiliateCode: AffiliateCode = {
   is_active: true, created_at: '', updated_at: '',
 };
 const customerInfo = {
-  email: 'customer@example.test', firstName: 'Solar', lastName: 'Buyer', phone: '',
+  email: 'customer@example.test', firstName: 'Solar', lastName: 'Buyer', phone: '801-555-0123',
   address: '123 Main St', city: 'Orem', state: 'UT', zip: '84057',
 };
 const fetchMock = vi.fn();
@@ -249,6 +249,15 @@ describe('checkout current pricing', () => {
     await userEvent.click(await readyButton());
 
     expect(screen.getByRole('alert')).toHaveTextContent('choose how you will receive your delivery');
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/stripe/payment-intent', expect.anything());
+  });
+
+  it('requires a valid phone number before creating a payment', async () => {
+    renderPayment({ customerInfo: { ...customerInfo, phone: '' } });
+
+    await userEvent.click(await readyButton());
+
+    expect(screen.getByRole('alert')).toHaveTextContent('valid phone number');
     expect(fetchMock).not.toHaveBeenCalledWith('/api/stripe/payment-intent', expect.anything());
   });
 });
