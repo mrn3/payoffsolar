@@ -18,6 +18,8 @@ describe('getCarrierTrackingUrl', () => {
     ['Averitt Express', '9', 'https://tools.averitt.com/tracking/trackLTLById?trackPro=9'],
     ['Old Dominion Freight Line.', '59749398042', 'https://www.odfl.com/us/en/tools/trace-track-ltl-freight.html?proNumbers=59749398042'],
     ['ODFL', '9', 'https://www.odfl.com/us/en/tools/trace-track-ltl-freight.html?proNumbers=9'],
+    ['WARP', 'S-123456', 'https://tracking.wearewarp.com/S-123456'],
+    ['We Are Warp.', '9', 'https://tracking.wearewarp.com/9'],
   ])('%s', (carrier, pro, url) => {
     expect(getCarrierTrackingUrl(carrier, pro)).toBe(url);
   });
