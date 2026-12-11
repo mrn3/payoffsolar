@@ -37,7 +37,7 @@ export default function DashboardNavigation({ userProfile }: NavigationProps) {
     }
   };
 
-  const isActive = (path: string) => {
+  const matchesPath = (path: string) => {
     // Special case for Dashboard - only active when exactly on /dashboard
     if (path === '/dashboard') {
       return pathname === '/dashboard';
@@ -45,6 +45,11 @@ export default function DashboardNavigation({ userProfile }: NavigationProps) {
     // For other routes, check exact match or if it&apos;s a sub-route
     return pathname === path || pathname?.startsWith(`${path}/`);
   };
+
+  // A parent item (e.g. Marketplace Listings) is not active while a more specific nav item matches.
+  const isActive = (path: string) =>
+    matchesPath(path) &&
+    !navItems.some(item => item.href !== path && item.href.startsWith(`${path}/`) && matchesPath(item.href));
 
   // Define navigation items based on user role
   const getNavItems = () => {
@@ -72,6 +77,7 @@ export default function DashboardNavigation({ userProfile }: NavigationProps) {
       { href: '/dashboard/orders', icon: <FaShoppingCart className="mr-3 h-5 w-5" />, label: 'Orders' },
       { href: '/dashboard/trip-planner', icon: <FaRoute className="mr-3 h-5 w-5" />, label: 'Trip Planner' },
       { href: '/dashboard/affiliate-codes', icon: <FaTag className="mr-3 h-5 w-5" />, label: 'Affiliate Codes' },
+      { href: '/dashboard/listings/studio', icon: <FaGlobe className="mr-3 h-5 w-5" />, label: 'Listing Studio' },
       { href: '/dashboard/listings', icon: <FaGlobe className="mr-3 h-5 w-5" />, label: 'Marketplace Listings' },
       { href: '/dashboard/inventory', icon: <FaWarehouse className="mr-3 h-5 w-5" />, label: 'Inventory' },
       { href: '/dashboard/warehouses', icon: <FaBuilding className="mr-3 h-5 w-5" />, label: 'Warehouses' },

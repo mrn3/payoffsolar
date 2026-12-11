@@ -84,6 +84,21 @@ intentionally blocked private pages, and genuinely deleted URLs are expected
 exclusions. Avoid redirecting unrelated deleted pages to the catalog just to hide
 404s: Google can treat irrelevant redirects as soft 404s.
 
+## Listing Studio (Marketplace & KSL)
+
+`/dashboard/listings/studio` generates ready-to-paste Facebook Marketplace and
+KSL listings (title, price, description, photos) per product and audience angle,
+and records manually posted listings with renewal reminders (Marketplace 7 days,
+KSL 30 days). Meta has no Marketplace listing API, so posting stays manual.
+Manually recorded listings have no external ID, so API status syncs skip them.
+The Google Shopping feed shares the same helpers to exclude Fee/Refund/Shipping/
+Installation line items and report manufacturer brands. See
+`docs/marketing/PLAYBOOK.md` for the marketing plan.
+
+```bash
+npm test -- src/lib/marketing
+```
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

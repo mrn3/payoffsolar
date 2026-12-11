@@ -5634,8 +5634,94 @@ export const ProductListingModel = {
   async getCountByStatus(status: string): Promise<number> {
     const result = await getOne<{ count: number }>('SELECT COUNT(*) as count FROM product_listings WHERE status = ?', [status]);
     return result?.count || 0;
+  },
+
+  /**
+   * Active products with stock, recent sales and their manually posted listing state
+   * on each platform, for the Listing Studio.
+   */
+  async getStudioProducts(platformIds: string[]): Promise<ListingStudioProductRow[]> {
+    const products = await executeQuery<Omit<ListingStudioProductRow, 'listings'>>(
+      `SELECT p.id, p.name, p.sku, p.slug, p.price, p.pallet_quantity, p.pallet_pricing, p.is_bundle,
+              pc.name AS category_name,
+              (SELECT pi.image_url FROM product_images pi WHERE pi.product_id = p.id
+               ORDER BY pi.sort_order ASC, pi.created_at ASC LIMIT 1) AS first_image_url,
+              (SELECT COALESCE(SUM(i.quantity), 0) FROM inventory i WHERE i.product_id = p.id) AS stock_quantity,
+              (SELECT COALESCE(SUM(oi.quantity * oi.price), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+               WHERE oi.product_id = p.id AND LOWER(o.status) <> 'cancelled'
+                 AND o.order_date >= DATE_SUB(CURDATE(), INTERVAL 180 DAY)) AS revenue_180d
+       FROM products p
+       LEFT JOIN product_categories pc ON p.category_id = pc.id
+       WHERE p.is_active = TRUE
+       ORDER BY p.name ASC`
+    );
+    if (!products.length || !platformIds.length) {
+      return products.map(p => ({ ...p, listings: [] }));
+    }
+
+    const listings = await executeQuery<ListingStudioProductRow['listings'][number] & { product_id: string }>(
+      `SELECT pl.product_id, pl.platform_id, pl.status, pl.listing_url, pl.last_sync_at
+       FROM product_listings pl
+       WHERE pl.platform_id IN (${platformIds.map(() => '?').join(', ')})`,
+      platformIds
+    );
+    const byProduct = new Map<string, ListingStudioProductRow['listings']>();
+    for (const { product_id, ...listing } of listings) {
+      byProduct.set(product_id, [...(byProduct.get(product_id) || []), listing]);
+    }
+    return products.map(p => ({ ...p, listings: byProduct.get(p.id) || [] }));
+  },
+
+  /** Record a listing posted (or renewed/ended) by hand on an external platform. */
+  async recordManualListing(data: {
+    product_id: string;
+    platform_id: string;
+    status: 'active' | 'ended';
+    listing_url?: string;
+    title?: string;
+    description?: string;
+    price?: number;
+  }): Promise<string> {
+    const existing = await this.getByProductAndPlatform(data.product_id, data.platform_id);
+    const fields = {
+      status: data.status,
+      // Manually posted listings must not be pushed by the API sync jobs.
+      auto_sync: false,
+      ...(data.listing_url !== undefined && { listing_url: data.listing_url }),
+      ...(data.title !== undefined && { title: data.title }),
+      ...(data.description !== undefined && { description: data.description }),
+      ...(data.price !== undefined && { price: data.price }),
+    };
+    if (existing) {
+      await this.update(existing.id, fields);
+      return existing.id;
+    }
+    const id = await this.create({ product_id: data.product_id, platform_id: data.platform_id, ...fields });
+    await this.update(id, {});
+    return id;
   }
 };
+
+export interface ListingStudioProductRow {
+  id: string;
+  name: string;
+  sku: string;
+  slug: string | null;
+  price: number;
+  pallet_quantity: number | null;
+  pallet_pricing: unknown;
+  is_bundle: number | boolean;
+  category_name: string | null;
+  first_image_url: string | null;
+  stock_quantity: number;
+  revenue_180d: number;
+  listings: Array<{
+    platform_id: string;
+    status: ProductListing['status'];
+    listing_url: string | null;
+    last_sync_at: string | null;
+  }>;
+}
 
 // Email Communication Model
 export const EmailCommunicationModel = {

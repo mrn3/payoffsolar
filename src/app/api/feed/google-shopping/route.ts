@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { ProductModel, InventoryModel } from '@/lib/models';
+import { inferBrand, isServiceProduct } from '@/lib/marketing/catalog';
 
 // Google product category for solar panels
 const GOOGLE_PRODUCT_CATEGORY = 'Hardware > Electrical > Solar Energy';
-const BRAND = 'Payoff Solar';
 const CONDITION = 'new';
 
 function escapeXml(str: string): string {
@@ -23,7 +23,7 @@ export async function GET() {
     const products = await ProductModel.getAll(1000, 0);
 
     const items = await Promise.all(
-      products.map(async (product) => {
+      products.filter(product => !isServiceProduct(product)).map(async (product) => {
         const totalInventory = await InventoryModel.getTotalQuantityByProductId(product.id);
         const availability = totalInventory > 0 ? 'in stock' : 'out of stock';
 
@@ -51,7 +51,7 @@ export async function GET() {
       <g:price>${price} USD</g:price>
       <g:availability>${availability}</g:availability>
       <g:condition>${CONDITION}</g:condition>
-      <g:brand>${BRAND}</g:brand>
+      <g:brand>${escapeXml(inferBrand(product.name))}</g:brand>
       <g:google_product_category>${GOOGLE_PRODUCT_CATEGORY}</g:google_product_category>
       ${product.sku ? `<g:mpn>${escapeXml(product.sku)}</g:mpn>` : ''}
       ${product.category_name ? `<g:product_type>${escapeXml(product.category_name)}</g:product_type>` : ''}
