@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { InvoiceModel, OrderModel } from '@/lib/models';
-import { getCardPaymentAmounts, getInvoiceBaseUrl, getInvoiceTotals } from '@/lib/invoice-payments';
+import {
+  getCardPaymentAmounts, getDepositCents, getInvoiceBaseUrl, getInvoiceTotals, isDepositPercent,
+  type DepositPercent,
+} from '@/lib/invoice-payments';
 import stripe from '@/lib/stripe';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -15,11 +18,22 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'This invoice has been cancelled' }, { status: 409 });
     }
 
-    const { balanceCents } = getInvoiceTotals(order);
+    const { balanceCents, subtotalCents } = getInvoiceTotals(order);
     if (balanceCents <= 0) {
       return NextResponse.json({ error: 'This invoice has no balance due' }, { status: 409 });
     }
-    const { feeCents, amountCents } = getCardPaymentAmounts(balanceCents);
+
+    const depositParam = request.nextUrl.searchParams.get('deposit');
+    if (depositParam !== null && !isDepositPercent(depositParam)) {
+      return NextResponse.json({ error: 'Invalid deposit amount' }, { status: 400 });
+    }
+    // A deposit that would cover the rest of the invoice falls back to the remaining balance.
+    const requestedDeposit = depositParam !== null ? Number(depositParam) as DepositPercent : null;
+    const depositCents = requestedDeposit ? getDepositCents(subtotalCents, balanceCents, requestedDeposit) : null;
+    const depositPercent = depositCents ? requestedDeposit : null;
+    const chargeCents = depositCents ?? balanceCents;
+
+    const { feeCents, amountCents } = getCardPaymentAmounts(chargeCents);
     if (amountCents < 50) {
       return NextResponse.json({ error: 'The minimum card payment is $0.50. Please use another payment method.' }, { status: 400 });
     }
@@ -34,8 +48,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         {
           price_data: {
             currency: 'usd',
-            product_data: { name: `Invoice ${invoice.invoice_number} - Balance Due` },
-            unit_amount: balanceCents,
+            product_data: {
+              name: depositPercent
+                ? `Invoice ${invoice.invoice_number} - ${depositPercent}% Deposit`
+                : `Invoice ${invoice.invoice_number} - Balance Due`,
+            },
+            unit_amount: chargeCents,
           },
           quantity: 1,
         },
@@ -53,8 +71,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           payment_type: 'invoice',
           order_id: id,
           invoice_id: invoice.id,
-          invoice_balance_cents: String(balanceCents),
+          // Amount applied to the invoice (before the card fee); the webhook validates against it.
+          invoice_balance_cents: String(chargeCents),
           processing_fee_cents: String(feeCents),
+          ...(depositPercent ? { deposit_percent: String(depositPercent) } : {}),
         },
       },
       success_url: `${invoiceUrl}?payment=processing`,

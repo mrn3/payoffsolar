@@ -1,13 +1,26 @@
 // @vitest-environment node
 
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
 import type { Invoice, OrderWithItems, Payment } from '@/lib/models';
-import { generateInvoiceHTML } from './route';
+import { generateInvoiceHTML, PATCH } from './route';
+
+const { getSession, getOrderById, getInvoiceByOrderId, createInvoiceFromOrder, updateInvoice } = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  getOrderById: vi.fn(),
+  getInvoiceByOrderId: vi.fn(),
+  createInvoiceFromOrder: vi.fn(),
+  updateInvoice: vi.fn(),
+}));
 
 vi.mock('@/lib/models', () => ({
-  OrderModel: {},
-  InvoiceModel: {},
+  OrderModel: { getById: getOrderById },
+  InvoiceModel: { getByOrderId: getInvoiceByOrderId, createFromOrder: createInvoiceFromOrder, update: updateInvoice },
   SiteSettingsModel: {},
+}));
+vi.mock('@/lib/auth', () => ({
+  getSession,
+  isAdmin: (role: string) => role === 'admin',
 }));
 
 const date = '2026-10-13';
@@ -69,10 +82,31 @@ describe('invoice payment status', () => {
       const html = render({ payments: [payment('500.00')] });
 
       expect(html).toContain('href="https://payoffsolar.com/api/orders/order-1/invoice/pay"');
-      expect(html).toContain('Pay with a credit card');
+      expect(html).toContain('Pay full remaining balance ($2358.70)');
       expect(html).toContain('Balance: $2290.00 + Fee (3%): $68.70');
       expect(html).toContain('Card payment total: <strong>$2358.70</strong>');
       expect(html).not.toContain('<td>Fee</td>');
+    });
+
+    it('offers 5%, 10%, and 20% deposits of the invoice total with the card fee', () => {
+      const html = render({ payments: [payment('500.00')] });
+
+      expect(html).toContain('href="https://payoffsolar.com/api/orders/order-1/invoice/pay?deposit=5"');
+      expect(html).toContain('Pay 5% deposit');
+      expect(html).toContain('$139.50 + $4.19 fee = $143.69');
+      expect(html).toContain('href="https://payoffsolar.com/api/orders/order-1/invoice/pay?deposit=10"');
+      expect(html).toContain('$279.00 + $8.37 fee = $287.37');
+      expect(html).toContain('href="https://payoffsolar.com/api/orders/order-1/invoice/pay?deposit=20"');
+      expect(html).toContain('$558.00 + $16.74 fee = $574.74');
+    });
+
+    it('hides deposits that would not be less than the remaining balance', () => {
+      const html = render({ payments: [payment('2600.00')] });
+
+      expect(html).toContain('?deposit=5"');
+      expect(html).not.toContain('?deposit=10"');
+      expect(html).not.toContain('?deposit=20"');
+      expect(html).toContain('Pay full remaining balance');
     });
 
     it('uses the public site URL for payment links in emailed PDFs', () => {
@@ -111,19 +145,19 @@ describe('invoice payment status', () => {
       expect(html).toContain('$2858.70');
       expect(html).toContain('$0.00');
       expect(html).toContain('Paid In Full');
-      expect(html).not.toContain('Pay with a credit card');
+      expect(html).not.toContain('/invoice/pay');
     });
 
     it('does not offer card payment on cancelled invoices or orders', () => {
-      expect(render({}, 'cancelled')).not.toContain('Pay with a credit card');
-      expect(render({ status: 'Cancelled' })).not.toContain('Pay with a credit card');
+      expect(render({}, 'cancelled')).not.toContain('/invoice/pay');
+      expect(render({ status: 'Cancelled' })).not.toContain('/invoice/pay');
     });
 
     it('does not add a fee to non-card payments', () => {
       const html = render({ payments: [payment('2790.00')] });
 
       expect(html).not.toContain('<td>Fee</td>');
-      expect(html).not.toContain('Pay with a credit card');
+      expect(html).not.toContain('/invoice/pay');
       expect(html).toContain('$2790.00');
     });
   });
@@ -169,5 +203,59 @@ describe('invoice payment status', () => {
   it.each(['pending', 'sent', 'overdue', 'cancelled'] as const)('preserves the %s workflow status', (status) => {
     expect(render({ payments: [payment(500)] }, status))
       .toContain(`status-badge status-${status}">${status}</span>`);
+  });
+});
+
+describe('invoice dates', () => {
+  const admin = { profile: { role: 'admin' } };
+  const patch = (body: unknown) => PATCH(
+    new NextRequest('https://shop.example.test/api/orders/order-1/invoice', { method: 'PATCH', body: JSON.stringify(body) }),
+    { params: Promise.resolve({ id: 'order-1' }) }
+  );
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    getSession.mockResolvedValue(admin);
+    getOrderById.mockResolvedValue(order);
+    getInvoiceByOrderId.mockResolvedValue(invoice);
+  });
+
+  it('shows the edited invoice date instead of the creation date', () => {
+    const html = generateInvoiceHTML(order, { ...invoice, invoice_date: '2026-09-01T12:00:00', due_date: '2026-09-15T12:00:00' },
+      'Business address', '555-1234');
+
+    expect(html).toContain('<strong>Invoice Date:</strong> September 1, 2026');
+    expect(html).toContain('<strong>Due Date:</strong> September 15, 2026');
+  });
+
+  it('lets an admin change the invoice and due dates', async () => {
+    const response = await patch({ invoice_date: '2026-09-01', due_date: '2026-09-15' });
+
+    expect(response.status).toBe(200);
+    expect(updateInvoice).toHaveBeenCalledWith('invoice-1', { invoice_date: '2026-09-01', due_date: '2026-09-15' });
+  });
+
+  it('creates the invoice first when the order does not have one yet', async () => {
+    getInvoiceByOrderId.mockResolvedValue(null);
+    createInvoiceFromOrder.mockResolvedValue('new-invoice');
+
+    expect((await patch({ invoice_date: '2026-09-01', due_date: '2026-09-01' })).status).toBe(200);
+    expect(updateInvoice).toHaveBeenCalledWith('new-invoice', { invoice_date: '2026-09-01', due_date: '2026-09-01' });
+  });
+
+  it.each([
+    { invoice_date: '2026-09-15', due_date: '2026-09-01' },
+    { invoice_date: '2026-02-30', due_date: '2026-03-01' },
+    { invoice_date: 'September 1', due_date: '2026-09-15' },
+    { due_date: '2026-09-15' },
+  ])('rejects invalid dates %j', async (body) => {
+    expect((await patch(body)).status).toBe(400);
+    expect(updateInvoice).not.toHaveBeenCalled();
+  });
+
+  it.each([[null, 401], [{ profile: { role: 'contact' } }, 403]])('requires an admin session', async (session, status) => {
+    getSession.mockResolvedValue(session);
+    expect((await patch({ invoice_date: '2026-09-01', due_date: '2026-09-15' })).status).toBe(status);
+    expect(updateInvoice).not.toHaveBeenCalled();
   });
 });

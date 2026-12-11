@@ -1,11 +1,12 @@
 import React from 'react';
 import Link from 'next/link';
-import { requireAuth, isContact } from '@/lib/auth';
-import { OrderModel, OrderFulfillmentModel, type OrderFulfillment } from '@/lib/models';
+import { requireAuth, isAdmin, isContact } from '@/lib/auth';
+import { OrderModel, OrderFulfillmentModel, InvoiceModel, type OrderFulfillment } from '@/lib/models';
 import { notFound } from 'next/navigation';
-import { format } from 'date-fns';
+import { addDays, format } from 'date-fns';
 import { FaArrowLeft, FaEdit, FaUser, FaCalendarAlt, FaPhone, FaSms, FaEnvelope } from 'react-icons/fa';
 import DocumentActionsCard from '@/components/orders/DocumentActionsCard';
+import InvoiceDatesEditor from '@/components/orders/InvoiceDatesEditor';
 import PaymentManagerWrapper from '@/components/orders/PaymentManagerWrapper';
 import FulfillOrderButton from '@/components/orders/fulfillment/FulfillOrderButton';
 import OrderFulfillmentsCard from '@/components/orders/fulfillment/OrderFulfillmentsCard';
@@ -59,11 +60,24 @@ export default async function OrderPage({ params }: OrderPageProps) {
 
   const deliveryOption = getDeliveryOption(order.delivery_option);
   let fulfillments: OrderFulfillment[] = [];
+  let invoiceDates: { invoiceDate: string; dueDate: string } | null = null;
   if (!isContact(profile.role)) {
     try {
       fulfillments = await OrderFulfillmentModel.getByOrderId(order.id);
     } catch (err) {
       console.error('Error loading order fulfillments:', err);
+    }
+  }
+  if (isAdmin(profile.role)) {
+    try {
+      const invoice = await InvoiceModel.getByOrderId(order.id);
+      // Defaults mirror InvoiceModel.createFromOrder (today, due tomorrow) when no invoice exists yet.
+      invoiceDates = {
+        invoiceDate: format(invoice ? new Date(invoice.invoice_date || invoice.created_at) : new Date(), 'yyyy-MM-dd'),
+        dueDate: format(invoice ? new Date(invoice.due_date) : addDays(new Date(), 1), 'yyyy-MM-dd'),
+      };
+    } catch (err) {
+      console.error('Error loading invoice:', err);
     }
   }
 
@@ -413,7 +427,11 @@ export default async function OrderPage({ params }: OrderPageProps) {
             contactId={order.contact_id || undefined}
             contactEmail={!isContact(profile.role) ? order.contact_email : null}
             contactPhone={!isContact(profile.role) ? order.contact_phone : null}
-          />
+          >
+            {invoiceDates && (
+              <InvoiceDatesEditor orderId={order.id} invoiceDate={invoiceDates.invoiceDate} dueDate={invoiceDates.dueDate} />
+            )}
+          </DocumentActionsCard>
 
           <DocumentActionsCard
             kind="receipt"

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { getSession, isAdmin } from '@/lib/auth';
 import { OrderModel, InvoiceModel, SiteSettingsModel } from '@/lib/models';
 import type { OrderWithItems, Invoice } from '@/lib/models';
 import { format } from 'date-fns';
-import { getCardPaymentAmounts, getInvoiceBaseUrl, getInvoiceTotals } from '@/lib/invoice-payments';
+import { DEPOSIT_PERCENTS, getCardPaymentAmounts, getDepositCents, getInvoiceBaseUrl, getInvoiceTotals } from '@/lib/invoice-payments';
 
 export async function GET(
   request: NextRequest,
@@ -52,21 +54,67 @@ export async function GET(
   }
 }
 
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Dates must be YYYY-MM-DD').refine((value) => {
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}, 'Invalid date');
+const invoiceDatesSchema = z.object({ invoice_date: isoDate, due_date: isoDate })
+  .refine((data) => data.due_date >= data.invoice_date, 'Due date cannot be before the invoice date');
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  if (!isAdmin(session.profile.role)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+  }
+
+  const parsed = invoiceDatesSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues.map(i => i.message).join('; ') }, { status: 400 });
+  }
+
+  try {
+    const { id } = await params;
+    if (!await OrderModel.getById(id)) {
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+    const invoice = await InvoiceModel.getByOrderId(id);
+    const invoiceId = invoice?.id ?? await InvoiceModel.createFromOrder(id);
+    await InvoiceModel.update(invoiceId, parsed.data);
+    return NextResponse.json(parsed.data);
+  } catch (error) {
+    console.error('Error updating invoice dates:', error);
+    return NextResponse.json({ error: 'Failed to update invoice dates' }, { status: 500 });
+  }
+}
+
 export function generateInvoiceHTML(
   order: OrderWithItems, invoice: Invoice, businessAddress: string, businessPhone: string,
   baseUrl = getInvoiceBaseUrl('https://payoffsolar.com'), paymentPending = false
 ): string {
   const orderDate = format(new Date(order.order_date), 'MMMM d, yyyy');
-  const invoiceDate = format(new Date(invoice.created_at), 'MMMM d, yyyy');
+  const invoiceDate = format(new Date(invoice.invoice_date || invoice.created_at), 'MMMM d, yyyy');
   const dueDate = format(new Date(invoice.due_date), 'MMMM d, yyyy');
   const contactName = order.contact_name;
-  const { totalCents, paidCents, feeCents, balanceCents } = getInvoiceTotals(order);
+  const { subtotalCents, totalCents, paidCents, feeCents, balanceCents } = getInvoiceTotals(order);
   const calculatedTotal = totalCents / 100;
   const totalPaid = paidCents / 100;
   const balanceOwed = balanceCents / 100;
   const canPayByCard = balanceCents > 0 && invoice.status !== 'cancelled' &&
     !['cancelled', 'canceled'].includes(order.status.toLowerCase());
   const cardAmounts = canPayByCard ? getCardPaymentAmounts(balanceCents) : null;
+  const depositOptions = canPayByCard ? DEPOSIT_PERCENTS.flatMap((percent) => {
+    const depositCents = getDepositCents(subtotalCents, balanceCents, percent);
+    if (!depositCents) return [];
+    const amounts = getCardPaymentAmounts(depositCents);
+    // Stripe's minimum charge is $0.50.
+    return amounts.amountCents >= 50 ? [{ percent, depositCents, ...amounts }] : [];
+  }) : [];
   const paymentUrl = `${baseUrl}/api/orders/${encodeURIComponent(order.id)}/invoice/pay`;
   // Prefill app payments with the balance (no card fee) when one is due.
   const appAmount = canPayByCard ? balanceOwed.toFixed(2) : null;
@@ -414,10 +462,22 @@ export function generateInvoiceHTML(
 
     <div class="info-section" style="background-color: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 16px; margin-bottom: 20px;">
         <h3 style="margin-top: 0; color: #9f1239;">Credit Card / Debit Card (least preferred)</h3>
-        <p style="margin: 5px 0; color: #be123c;">Card payments automatically include an additional 3% processing fee on the remaining balance. After payment, it will appear as a Fee line item on this invoice. Other payment methods do not add this card fee.</p>
+        <p style="margin: 5px 0; color: #be123c;">Card payments automatically include an additional 3% processing fee on the amount you pay. After payment, it will appear as a Fee line item on this invoice. Other payment methods do not add this card fee.</p>
         ${cardAmounts ? `
+        ${depositOptions.length > 0 ? `
+        <p style="margin: 10px 0 5px;"><strong>Pay a deposit:</strong></p>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+            ${depositOptions.map(({ percent, depositCents, feeCents: depositFeeCents, amountCents }) => `
+            <a href="${paymentUrl}?deposit=${percent}" style="display: inline-block; background-color: #fff; color: #166534; border: 2px solid #16a34a; padding: 8px 14px; border-radius: 6px; text-decoration: none; text-align: center;">
+                <strong>Pay ${percent}% deposit</strong><br>
+                <span style="font-size: 0.85em;">$${(depositCents / 100).toFixed(2)} + $${(depositFeeCents / 100).toFixed(2)} fee = $${(amountCents / 100).toFixed(2)}</span>
+            </a>
+            `).join('')}
+        </div>
+        ` : ''}
+        <p style="margin: 10px 0 5px;"><strong>Pay the full remaining balance:</strong></p>
         <p style="margin: 5px 0;">Balance: $${balanceOwed.toFixed(2)} + Fee (3%): $${(cardAmounts.feeCents / 100).toFixed(2)} = Card payment total: <strong>$${(cardAmounts.amountCents / 100).toFixed(2)}</strong></p>
-        <p><a href="${paymentUrl}" style="display: inline-block; background-color: #16a34a; color: #fff; padding: 10px 18px; border-radius: 6px; text-decoration: none;">Pay with a credit card</a></p>
+        <p><a href="${paymentUrl}" style="display: inline-block; background-color: #16a34a; color: #fff; padding: 10px 18px; border-radius: 6px; text-decoration: none;">Pay full remaining balance ($${(cardAmounts.amountCents / 100).toFixed(2)})</a></p>
         ` : ''}
     </div>
 

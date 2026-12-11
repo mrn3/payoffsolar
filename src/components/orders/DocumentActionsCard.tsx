@@ -11,9 +11,10 @@ interface Props {
   contactId?: string;
   contactEmail?: string | null;
   contactPhone?: string | null;
+  children?: React.ReactNode;
 }
 
-export default function DocumentActionsCard({ kind, orderId, contactId, contactEmail, contactPhone }: Props) {
+export default function DocumentActionsCard({ kind, orderId, contactId, contactEmail, contactPhone, children }: Props) {
   const [sending, setSending] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
   // Editable email fields for the compose dialog
@@ -128,6 +129,8 @@ export default function DocumentActionsCard({ kind, orderId, contactId, contactE
           </div>
         )}
       </div>
+
+      {children}
 
       {showEmail && contactEmail && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">

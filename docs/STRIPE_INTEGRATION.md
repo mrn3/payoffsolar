@@ -107,7 +107,7 @@ Use any future expiry date, any 3-digit CVC, and any ZIP code.
 - **Database prerequisite**: Existing databases must have the payment Stripe ID and its unique index from `migrations/add_invoice_card_payments.sql` (already included in the current schema). Existing manually corrected orders are not changed automatically.
 
 ### Invoice Card Payments
-- **Endpoint**: `GET /api/orders/[id]/invoice/pay` starts a Stripe Checkout for the balance plus a 3% customer Fee.
+- **Endpoint**: `GET /api/orders/[id]/invoice/pay` starts a Stripe Checkout for the balance plus a 3% customer Fee. `?deposit=5|10|20` charges that percentage of the invoice total (plus the 3% Fee) instead, capped at the remaining balance; other values are rejected.
 - **Webhook**: Records the payment and Fee line, adds Stripe's actual processing fee to the order's `Stripe Fee` cost item, and sets the order to `Paid` once the balance is covered (orders already `Complete` keep their status). Everything is committed in one transaction; if Stripe hasn't reported the fee yet, the webhook returns an error so Stripe retries.
 - **Payment app links**: The invoice links Venmo and Cash App with the remaining balance prefilled (no card fee), PayPal to its Send page (an email address can't be prefilled), and Apple Cash via Messages. Zelle has no web payment link, so its email and phone are unchanged.
 

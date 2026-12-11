@@ -24,6 +24,22 @@ export function getCardPaymentAmounts(balanceCents: number) {
   return { feeCents, amountCents: balanceCents + feeCents };
 }
 
+export const DEPOSIT_PERCENTS = [5, 10, 20] as const;
+export type DepositPercent = (typeof DEPOSIT_PERCENTS)[number];
+
+export function isDepositPercent(value: unknown): value is DepositPercent {
+  return DEPOSIT_PERCENTS.some((percent) => String(percent) === String(value));
+}
+
+/**
+ * Deposit is a percentage of the invoice subtotal (excluding card fees). Returns null
+ * when the deposit would not be less than the remaining balance (pay in full instead).
+ */
+export function getDepositCents(subtotalCents: number, balanceCents: number, percent: DepositPercent): number | null {
+  const depositCents = Math.round(subtotalCents * percent / 100);
+  return depositCents > 0 && depositCents < balanceCents ? depositCents : null;
+}
+
 export function getInvoiceBaseUrl(requestUrl: string): string {
   const configured = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_APP_URL;
   return (configured || new URL(requestUrl).origin).replace(/\/$/, '');

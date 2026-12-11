@@ -146,6 +146,7 @@ erDiagram
         varchar invoice_number UK
         decimal amount "10,2"
         varchar status "pending, sent, paid, overdue, cancelled"
+        date invoice_date "nullable, falls back to created_at"
         date due_date
         timestamp created_at
         timestamp updated_at
@@ -292,6 +293,7 @@ Billing and payment tracking
 - One-to-one relationship with orders
 - Invoice numbering system
 - Due date tracking
+- Admins can change the invoice date and due date from the order page (`PATCH /api/orders/[id]/invoice`); requires `migrations/add_invoice_date.sql` on existing databases
 - Status workflow: pending → sent → paid
 - Viewed invoices and emailed PDFs check the line-item total against recorded payments before displaying "Paid In Full". Saved paid invoices with a remaining balance display "Partially Paid" (or "Pending" if no payment has been made), without changing the stored workflow status.
 

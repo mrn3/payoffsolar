@@ -24,8 +24,8 @@ const order = {
   payments: [{ amount: '250.00' }],
 };
 const invoice = { id: 'invoice-1', invoice_number: 'INV-1', status: 'sent' };
-const pay = () => GET(
-  new NextRequest('https://shop.example.test/api/orders/order-1/invoice/pay?amount=1&fee=0'),
+const pay = (query = '?amount=1&fee=0') => GET(
+  new NextRequest(`https://shop.example.test/api/orders/order-1/invoice/pay${query}`),
   { params: Promise.resolve({ id: 'order-1' }) }
 );
 
@@ -59,6 +59,35 @@ describe('invoice card checkout', () => {
       success_url: expect.stringContaining('/api/orders/order-1/invoice?payment=processing'),
       cancel_url: expect.stringMatching(/\/api\/orders\/order-1\/invoice$/),
     }));
+  });
+
+  it('charges a percentage deposit of the invoice total plus a separate 3% Fee', async () => {
+    expect((await pay('?deposit=10')).status).toBe(303);
+    expect(createCheckout.mock.calls[0][0]).toMatchObject({
+      line_items: [
+        { price_data: { product_data: { name: 'Invoice INV-1 - 10% Deposit' }, unit_amount: 10000 } },
+        { price_data: { product_data: { name: 'Fee' }, unit_amount: 300 } },
+      ],
+      payment_intent_data: {
+        metadata: { invoice_balance_cents: '10000', processing_fee_cents: '300', deposit_percent: '10' },
+      },
+    });
+  });
+
+  it('charges only the remaining balance when a deposit would exceed it', async () => {
+    getOrder.mockResolvedValue({ ...order, payments: [{ amount: '950.00' }] });
+
+    expect((await pay('?deposit=20')).status).toBe(303);
+    const checkout = createCheckout.mock.calls[0][0];
+    expect(checkout.line_items[0].price_data).toMatchObject({
+      product_data: { name: 'Invoice INV-1 - Balance Due' }, unit_amount: 5000,
+    });
+    expect(checkout.payment_intent_data.metadata).not.toHaveProperty('deposit_percent');
+  });
+
+  it.each(['?deposit=50', '?deposit=10.0', '?deposit='])('rejects unsupported deposit %s', async (query) => {
+    expect((await pay(query)).status).toBe(400);
+    expect(createCheckout).not.toHaveBeenCalled();
   });
 
   it('rounds the fee to cents and accounts for previously recorded fees and payments', async () => {

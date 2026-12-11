@@ -206,6 +206,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   invoice_number VARCHAR(100) UNIQUE NOT NULL,
   amount DECIMAL(10, 2) NOT NULL,
   status ENUM('pending', 'sent', 'paid', 'overdue', 'cancelled') DEFAULT 'pending',
+  invoice_date DATE NULL,
   due_date DATE NOT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

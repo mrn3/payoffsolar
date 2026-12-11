@@ -1563,6 +1563,8 @@ export interface Invoice {
   amount: number | string;
   status: 'pending' | 'sent' | 'paid' | 'overdue' | 'cancelled';
   due_date: string;
+  /** Customer-facing invoice date; falls back to created_at when not set. */
+  invoice_date?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -6051,6 +6053,10 @@ export const InvoiceModel = {
     if (data.due_date !== undefined) {
       fields.push('due_date = ?');
       values.push(data.due_date);
+    }
+    if (data.invoice_date !== undefined) {
+      fields.push('invoice_date = ?');
+      values.push(data.invoice_date);
     }
 
     if (fields.length === 0) return;

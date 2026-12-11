@@ -62,10 +62,13 @@ Before deploying, run the payment schema migration once:
 node scripts/run-migration.js migrations/add_invoice_card_payments.sql
 ```
 
-Unpaid, non-cancelled invoices include a **Pay with a credit card** link to
+Unpaid, non-cancelled invoices include a **Pay full remaining balance** link to
 Stripe Checkout. The checkout charges the remaining invoice balance plus a
 3% fee, rounded to the nearest cent, and shows the fee separately before payment.
 For example, a $1,000 remaining balance becomes a $1,030 card payment.
+Invoices also offer **5%, 10%, and 20% deposit** links (a percentage of the
+invoice total, plus the 3% fee); a deposit is only offered while it is less
+than the remaining balance.
 Stripe's $0.50 minimum card payment applies.
 
 Only a verified successful-payment webhook records the payment and adds a
