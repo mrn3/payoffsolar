@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import puppeteer from 'puppeteer';
-import { getSession, isContact } from '@/lib/auth';
 import { OrderModel, SiteSettingsModel } from '@/lib/models';
-import { format } from 'date-fns';
 
 export const runtime = 'nodejs';
 
@@ -23,19 +21,10 @@ import { generateOrderReceiptHTML } from '../route';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await getSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const profile = session.profile;
+    // Public, like the invoice PDF: shared receipt links must work for signed-out customers
     const { id } = await params;
 
-    let order: any;
-    if (isContact(profile.role)) {
-	      order = await OrderModel.getWithItemsForUser(id, profile.id);
-    } else {
-      order = await OrderModel.getWithItems(id);
-    }
+    const order = await OrderModel.getWithItems(id);
     if (!order) return NextResponse.json({ error: 'Order not found' }, { status: 404 });
 
     const businessAddress = await SiteSettingsModel.getValue('business_address') || '11483 S Wexford Way, South Jordan, UT 84009';

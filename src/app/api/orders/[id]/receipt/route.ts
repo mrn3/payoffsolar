@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession, isContact } from '@/lib/auth';
 import { OrderModel, SiteSettingsModel } from '@/lib/models';
 import { format } from 'date-fns';
 import { getProcessingFeeCents } from '@/lib/invoice-payments';
@@ -9,23 +8,10 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    // Require authentication
-    const session = await getSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const profile = session.profile;
-
+    // Public receipt endpoint, like invoices: links are texted/emailed to customers who aren't signed in
     const { id } = await params;
 
-    let order;
-    if (isContact(profile.role)) {
-      // Contact users can only download their own order receipts
-	      order = await OrderModel.getWithItemsForUser(id, profile.id);
-    } else {
-      // Admin and other roles can download all order receipts
-      order = await OrderModel.getWithItems(id);
-    }
+    const order = await OrderModel.getWithItems(id);
 
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
@@ -42,6 +28,7 @@ export async function GET(
     return new NextResponse(html, {
       headers: {
         'Content-Type': 'text/html',
+        'Cache-Control': 'no-store',
         'Content-Disposition': `inline; filename="order-receipt-${order.id.substring(0, 8)}.html"`
       }
     });

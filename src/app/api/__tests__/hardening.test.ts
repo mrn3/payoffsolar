@@ -9,6 +9,7 @@ import { GET as getUsers } from '../users/route';
 import { GET as getOrders } from '../orders/route';
 import { GET as getSettings } from '../settings/route';
 import { GET as getSetting } from '../settings/[key]/route';
+import { GET as getReceipt } from '../orders/[id]/receipt/route';
 
 vi.mock('@/lib/mysql/connection', () => ({
   executeQuery: vi.fn(),
@@ -38,11 +39,11 @@ const routes = import.meta.glob<ApiModule>([
   '!../orders/[[]id]/invoice/route.ts',
   '!../orders/[[]id]/invoice/pdf/route.ts',
   '!../orders/[[]id]/invoice/pay/route.ts',
+  '!../orders/[[]id]/receipt/route.ts',
+  '!../orders/[[]id]/receipt/pdf/route.ts',
 ]);
 const methods: Method[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const contactRoutes = new Set([
-  '../orders/[id]/receipt/route.ts',
-  '../orders/[id]/receipt/pdf/route.ts',
   '../orders/[id]/send-invoice-email/route.ts',
   '../orders/[id]/send-invoice-sms/route.ts',
   '../orders/[id]/send-receipt-email/route.ts',
@@ -80,11 +81,27 @@ afterEach(() => {
 });
 
 describe('protected API authentication', () => {
-  it('covers every scoped route except the four intentional public order routes', () => {
+  it('covers every scoped route except the intentional public order routes', () => {
     expect(Object.keys(routes)).toHaveLength(43);
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/route.ts');
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/pdf/route.ts');
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/pay/route.ts');
+    expect(Object.keys(routes)).not.toContain('../orders/[id]/receipt/route.ts');
+    expect(Object.keys(routes)).not.toContain('../orders/[id]/receipt/pdf/route.ts');
+  });
+
+  it('serves shared receipt links to signed-out customers', async () => {
+    vi.spyOn(OrderModel, 'getWithItems').mockResolvedValue({
+      id: 'order-1-uuid', order_date: '2026-01-15', status: 'paid', total: 100,
+      contact_name: 'Jane Customer', items: [], payments: [],
+    } as never);
+    vi.spyOn(SiteSettingsModel, 'getValue').mockResolvedValue(null);
+
+    const response = await getReceipt(new NextRequest('http://localhost/api/orders/order-1/receipt'), context());
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('Jane Customer');
+    expect(getSession).not.toHaveBeenCalled();
   });
 
   it.each(Object.entries(routes))('%s rejects unauthenticated requests before database work', async (path, load) => {
