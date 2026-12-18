@@ -3,8 +3,15 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
-import { FaExternalLinkAlt, FaMapMarkerAlt, FaSpinner, FaSyncAlt } from 'react-icons/fa';
-import { FREIGHT_CARRIERS, findFreightCarrier, getCarrierTrackingUrl } from '@/lib/fulfillment/carrierTracking';
+import { FaEnvelope, FaExternalLinkAlt, FaMapMarkerAlt, FaSms, FaSpinner, FaSyncAlt } from 'react-icons/fa';
+import {
+  FREIGHT_CARRIERS,
+  detectCarrierFromTrackingNumber,
+  extractTrackingNumber,
+  findFreightCarrier,
+  getCarrierTrackingUrl,
+} from '@/lib/fulfillment/carrierTracking';
+import { buildShipmentNotice, buildSmsHref } from '@/lib/fulfillment/shipmentNotice';
 
 interface OrderTrackingCardProps {
   orderId: string;
@@ -12,17 +19,20 @@ interface OrderTrackingCardProps {
   proNumber: string | null;
   canEdit: boolean;
   hasInxpressShipments: boolean;
+  customer?: { name: string | null; email: string | null; phone: string | null };
 }
 
 const inputClass =
   'block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-1 focus:ring-green-500';
 
-export default function OrderTrackingCard({ orderId, carrierName, proNumber, canEdit, hasInxpressShipments }: OrderTrackingCardProps) {
+export default function OrderTrackingCard({ orderId, carrierName, proNumber, canEdit, hasInxpressShipments, customer }: OrderTrackingCardProps) {
   const router = useRouter();
   const [saved, setSaved] = useState({ carrier: carrierName || '', pro: proNumber || '' });
   const [carrier, setCarrier] = useState(saved.carrier);
   const [pro, setPro] = useState(saved.pro);
-  const [busy, setBusy] = useState<'save' | 'refresh' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'refresh' | 'email' | null>(null);
+  // Apple's Messages app separates the sms: body differently from other platforms.
+  const [apple] = useState(() => typeof navigator === 'undefined' || /Mac|iPhone|iPad/i.test(navigator.userAgent));
 
   const trackingUrl = getCarrierTrackingUrl(carrier, pro);
   const knownCarrier = findFreightCarrier(carrier);
@@ -45,7 +55,7 @@ export default function OrderTrackingCard({ orderId, carrierName, proNumber, can
             </div>
           )}
           <div>
-            <dt className="text-gray-500">PRO number</dt>
+            <dt className="text-gray-500">Tracking number</dt>
             <dd className="text-gray-900">{proNumber}</dd>
           </div>
         </dl>
@@ -57,6 +67,38 @@ export default function OrderTrackingCard({ orderId, carrierName, proNumber, can
       </div>
     );
   }
+
+  // Accepts a bare number or a pasted shipping email, and fills in the carrier when the number identifies it.
+  const changeTrackingNumber = (value: string) => {
+    const found = extractTrackingNumber(value);
+    const next = found && value.trim() !== found.trackingNumber ? found.trackingNumber : value;
+    setPro(next);
+    const detected = found?.carrier || detectCarrierFromTrackingNumber(next);
+    if (detected && !carrier.trim()) setCarrier(detected);
+  };
+
+  const savedTrackingUrl = getCarrierTrackingUrl(saved.carrier, saved.pro);
+  const shippedNotice = saved.pro
+    ? buildShipmentNotice({ kind: 'shipped', customerName: customer?.name, carrier: saved.carrier, trackingNumber: saved.pro })
+    : null;
+
+  const emailTracking = async () => {
+    setBusy('email');
+    try {
+      const res = await fetch(`/api/orders/${orderId}/shipment-notice`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'shipped' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to email tracking');
+      toast.success(`Tracking emailed to ${data.sentTo}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to email tracking');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const save = async () => {
     setBusy('save');
@@ -114,7 +156,7 @@ export default function OrderTrackingCard({ orderId, carrierName, proNumber, can
             list="tracking-carrier-options"
             className={inputClass}
             value={carrier}
-            placeholder="e.g. Saia, XPO, ABF"
+            placeholder="e.g. UPS, Saia, XPO"
             onChange={e => setCarrier(e.target.value)}
           />
           <datalist id="tracking-carrier-options">
@@ -124,8 +166,14 @@ export default function OrderTrackingCard({ orderId, carrierName, proNumber, can
           </datalist>
         </div>
         <div>
-          <label htmlFor="tracking-pro" className="block text-sm font-medium text-gray-500">PRO number</label>
-          <input id="tracking-pro" className={inputClass} value={pro} onChange={e => setPro(e.target.value)} />
+          <label htmlFor="tracking-pro" className="block text-sm font-medium text-gray-500">Tracking or PRO number</label>
+          <input
+            id="tracking-pro"
+            className={inputClass}
+            value={pro}
+            placeholder="1Z… or PRO, or paste the shipping email"
+            onChange={e => changeTrackingNumber(e.target.value)}
+          />
         </div>
 
         <div className="text-sm">
@@ -136,7 +184,7 @@ export default function OrderTrackingCard({ orderId, carrierName, proNumber, can
           ) : (
             <span className="text-gray-500">
               {!pro.trim()
-                ? 'Enter a PRO number to get a tracking link.'
+                ? 'Enter a tracking or PRO number to get a tracking link.'
                 : carrier.trim()
                   ? `No tracking link for "${carrier.trim()}".`
                   : 'Choose a carrier to get a tracking link.'}
@@ -166,6 +214,33 @@ export default function OrderTrackingCard({ orderId, carrierName, proNumber, can
             </button>
           )}
         </div>
+
+        {shippedNotice && savedTrackingUrl && !dirty && customer && (customer.email || customer.phone) && (
+          <div className="border-t border-gray-100 pt-3">
+            <p className="mb-2 text-sm font-medium text-gray-700">Send tracking to {customer.name || 'the customer'}</p>
+            <div className="flex flex-wrap gap-2">
+              {customer.phone && (
+                <a
+                  href={buildSmsHref(customer.phone, shippedNotice.text, apple)}
+                  className="inline-flex items-center rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  <FaSms className="mr-2 h-4 w-4" /> Text from my phone
+                </a>
+              )}
+              {customer.email && (
+                <button
+                  type="button"
+                  onClick={emailTracking}
+                  disabled={!!busy}
+                  className="inline-flex items-center rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                >
+                  {busy === 'email' ? <FaSpinner className="mr-2 h-3 w-3 animate-spin" /> : <FaEnvelope className="mr-2 h-4 w-4" />}
+                  Email tracking
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

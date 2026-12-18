@@ -1,6 +1,5 @@
 import {
   ContactModel,
-  CostCategoryModel,
   CostItemModel,
   OrderFulfillmentModel,
   OrderModel,
@@ -31,9 +30,11 @@ import {
 } from '@/lib/fulfillment/inxpress';
 import { normalizeCarrierName } from '@/lib/fulfillment/carrierTracking';
 import { InxpressClient, InxpressConfigError, InxpressError } from './inxpressClient';
+import { applyCost, balanceProfit, FulfillmentInputError, PROFIT_COST_CATEGORY } from './orderCosts';
+
+export { balanceProfit, FulfillmentInputError, PROFIT_COST_CATEGORY };
 
 export const SHIPPING_COST_CATEGORY = 'Shipping';
-export const PROFIT_COST_CATEGORY = 'Matt Profit';
 export const WAREHOUSE_COST_CATEGORY = 'American Warehouse';
 // Local delivery by Joseph doesn't happen when the order ships by freight
 export const LOCAL_DELIVERY_COST_CATEGORY = 'Joseph Yokshas';
@@ -79,7 +80,6 @@ export async function refreshSenders(): Promise<InxpressSenderOption[]> {
   return sendersCache.data;
 }
 
-export class FulfillmentInputError extends Error {}
 
 /** The ship-from address for a shipment: the chosen address book entry, or the account's default sender. */
 async function resolveSender(senderId?: number | null): Promise<{ address: InxpressAddress; isDefault: boolean }> {
@@ -291,49 +291,6 @@ export interface BookingResult extends InxpressDispatchResult {
  */
 async function applyShippingCost(orderId: string, amount: number, hadPreviousShipments: boolean): Promise<void> {
   await applyCost(orderId, SHIPPING_COST_CATEGORY, 'Freight and delivery costs', amount, hadPreviousShipments ? 'add' : 'replace');
-}
-
-async function applyCost(orderId: string, categoryName: string, description: string, amount: number, mode: 'add' | 'replace'): Promise<void> {
-  let category = await CostCategoryModel.getByName(categoryName);
-  if (!category) {
-    const id = await CostCategoryModel.create({ name: categoryName, description, is_active: true });
-    category = await CostCategoryModel.getById(id);
-  }
-  if (!category) throw new Error(`Could not find or create the ${categoryName} cost category`);
-
-  const existing = (await CostItemModel.getByOrderId(orderId)).find(item => item.category_id === category!.id);
-  if (existing) {
-    const newAmount = mode === 'add' ? Number(existing.amount) + amount : amount;
-    await CostItemModel.update(existing.id, { amount: newAmount });
-  } else {
-    await CostItemModel.create({ order_id: orderId, category_id: category.id, amount });
-  }
-}
-
-/**
- * Set the "Matt Profit" cost line to whatever is left of the order total after every other
- * cost, so the internal cost breakdown adds up to the order total. Returns the new profit, or
- * null when the profit category doesn't exist.
- */
-export async function balanceProfit(orderId: string): Promise<number | null> {
-  const order = await OrderModel.getById(orderId);
-  if (!order) throw new FulfillmentInputError('Order not found');
-  const category = await CostCategoryModel.getByName(PROFIT_COST_CATEGORY);
-  if (!category) return null;
-
-  const items = await CostItemModel.getByOrderId(orderId);
-  const otherCosts = items.filter(item => item.category_id !== category.id).reduce((sum, item) => sum + Number(item.amount), 0);
-  const profit = Math.round((Number(order.total) - otherCosts) * 100) / 100;
-
-  const profitItems = items.filter(item => item.category_id === category.id);
-  if (profitItems.length === 0) {
-    await CostItemModel.create({ order_id: orderId, category_id: category.id, amount: profit });
-  } else {
-    await CostItemModel.update(profitItems[0].id, { amount: profit });
-    // Duplicate profit lines would throw the balance off
-    for (const extra of profitItems.slice(1)) await CostItemModel.delete(extra.id);
-  }
-  return profit;
 }
 
 export async function bookInxpressShipment(orderId: string, input: BookingInput): Promise<BookingResult> {

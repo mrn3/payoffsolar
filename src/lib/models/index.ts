@@ -3924,6 +3924,46 @@ function parseFulfillmentRow(row: OrderFulfillment): OrderFulfillment {
   return row;
 }
 
+export interface SupplierProduct {
+  id: string;
+  provider: string;
+  product_id: string;
+  variant_id: string;
+  product_url: string;
+  discount_code: string | null;
+  product_name?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// Catalog products bought from a drop-ship supplier, keyed by provider (e.g. 'ware_solar').
+export const SupplierProductModel = {
+  async getByProvider(provider: string): Promise<SupplierProduct[]> {
+    return executeQuery<SupplierProduct>(
+      `SELECT sp.*, p.name AS product_name FROM supplier_products sp
+       JOIN products p ON p.id = sp.product_id
+       WHERE sp.provider = ? ORDER BY p.name ASC`,
+      [provider]
+    );
+  },
+
+  async upsert(data: Pick<SupplierProduct, 'provider' | 'product_id' | 'variant_id' | 'product_url' | 'discount_code'>): Promise<void> {
+    await executeSingle(
+      `INSERT INTO supplier_products (provider, product_id, variant_id, product_url, discount_code)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE variant_id = ?, product_url = ?, discount_code = ?`,
+      [
+        data.provider, data.product_id, data.variant_id, data.product_url, data.discount_code,
+        data.variant_id, data.product_url, data.discount_code,
+      ]
+    );
+  },
+
+  async delete(provider: string, productId: string): Promise<void> {
+    await executeSingle('DELETE FROM supplier_products WHERE provider = ? AND product_id = ?', [provider, productId]);
+  },
+};
+
 export const OrderFulfillmentModel = {
   async getByOrderId(orderId: string): Promise<OrderFulfillment[]> {
     const rows = await executeQuery<OrderFulfillment>(

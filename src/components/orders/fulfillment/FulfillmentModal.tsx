@@ -24,8 +24,9 @@ import {
   type InxpressSenderOption,
 } from '@/lib/fulfillment/inxpress';
 import type { InxpressFulfillmentSetup, SuggestedFreightLine } from '@/lib/services/fulfillment/inxpressFulfillment';
+import WareSolarFulfillment from './WareSolarFulfillment';
 
-type Step = 'provider' | 'configure' | 'quotes' | 'review' | 'done';
+type Step = 'provider' | 'configure' | 'quotes' | 'review' | 'done' | 'ware_solar';
 
 interface BookingResponse {
   shipmentId: string;
@@ -333,6 +334,7 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
     quotes: 'Ship with InXpress – Choose a Quote',
     review: 'Ship with InXpress – Review & Book',
     done: 'Shipment Booked',
+    ware_solar: 'Order from ware.solar',
   };
 
   return (
@@ -364,6 +366,8 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
               </div>
             )}
 
+            {step === 'ware_solar' && <WareSolarFulfillment orderId={orderId} />}
+
             {step === 'provider' && (
               <div className="space-y-3">
                 <p className="text-sm text-gray-600">How should this order be fulfilled?</p>
@@ -387,7 +391,12 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
                       <p className="mt-1 text-sm text-gray-500">{provider.description}</p>
                     </div>
                     {provider.implemented ? (
-                      <button type="button" className={primaryButton} onClick={startInxpress} disabled={!!busy}>
+                      <button
+                        type="button"
+                        className={primaryButton}
+                        onClick={provider.id === 'ware_solar' ? () => setStep('ware_solar') : startInxpress}
+                        disabled={!!busy}
+                      >
                         Start
                       </button>
                     ) : (
@@ -902,7 +911,7 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
 
           <div className="flex items-center justify-between border-t border-gray-200 bg-gray-50 px-6 py-3">
             <div>
-              {step === 'configure' && (
+              {(step === 'configure' || step === 'ware_solar') && (
                 <button type="button" className={secondaryButton} onClick={() => setStep('provider')} disabled={!!busy}>
                   <FaArrowLeft className="mr-2 h-3 w-3" /> Back
                 </button>
@@ -921,7 +930,7 @@ export default function FulfillmentModal({ orderId, suggestedProvider, onClose }
             <div className="flex space-x-3">
               {step !== 'done' && (
                 <button type="button" className={secondaryButton} onClick={onClose} disabled={!!busy}>
-                  Cancel
+                  {step === 'ware_solar' ? 'Close' : 'Cancel'}
                 </button>
               )}
               {step === 'configure' && (

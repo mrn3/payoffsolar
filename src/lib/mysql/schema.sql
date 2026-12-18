@@ -250,6 +250,20 @@ CREATE TABLE IF NOT EXISTS order_fulfillments (
   INDEX idx_order_fulfillments_order_id (order_id)
 );
 
+-- Products bought from a drop-ship supplier (e.g. ware.solar), with the supplier's variant and promo code
+CREATE TABLE IF NOT EXISTS supplier_products (
+  id VARCHAR(36) PRIMARY KEY DEFAULT (UUID()),
+  provider VARCHAR(50) NOT NULL,
+  product_id VARCHAR(36) NOT NULL,
+  variant_id VARCHAR(50) NOT NULL,
+  product_url VARCHAR(500) NOT NULL,
+  discount_code VARCHAR(100) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
+  UNIQUE KEY unique_supplier_product (provider, product_id)
+);
+
 -- Create cost items table
 CREATE TABLE IF NOT EXISTS cost_items (
   id VARCHAR(36) PRIMARY KEY DEFAULT (UUID()),

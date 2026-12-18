@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getCarrierTrackingUrl, normalizeCarrierName } from '../carrierTracking';
+import { getCarrierTrackingUrl, normalizeCarrierName, detectCarrierFromTrackingNumber, extractTrackingNumber } from '../carrierTracking';
 
 describe('getCarrierTrackingUrl', () => {
   it.each([
@@ -41,5 +41,26 @@ describe('normalizeCarrierName', () => {
     expect(normalizeCarrierName('Tforce Freight ')).toBe('TForce');
     expect(normalizeCarrierName('Old Dominion Freight Line.')).toBe('Old Dominion');
     expect(normalizeCarrierName('Unknown Freight Co.')).toBe('Unknown Freight Co');
+  });
+});
+
+describe('parcel tracking numbers', () => {
+  it('links UPS and USPS tracking numbers to the carrier site', () => {
+    expect(getCarrierTrackingUrl('UPS', '1Z2E1G730301807987')).toBe('https://www.ups.com/track?tracknum=1Z2E1G730301807987');
+    expect(getCarrierTrackingUrl('USPS', '9400111899223197428490')).toBe(
+      'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223197428490'
+    );
+  });
+
+  it('recognizes the carrier from the tracking number format', () => {
+    expect(detectCarrierFromTrackingNumber(' 1z2e1g730301807987 ')).toBe('UPS');
+    expect(detectCarrierFromTrackingNumber('9400111899223197428490')).toBe('USPS');
+    expect(detectCarrierFromTrackingNumber('121913741600')).toBeNull();
+  });
+
+  it('pulls the tracking number out of a pasted shipping email', () => {
+    const email = 'Your order #3349 is on the way!\nUPS tracking number: 1Z2E1G730301807987\nArrives Dec 22';
+    expect(extractTrackingNumber(email)).toEqual({ carrier: 'UPS', trackingNumber: '1Z2E1G730301807987' });
+    expect(extractTrackingNumber('Saia PRO 121913741600')).toBeNull();
   });
 });

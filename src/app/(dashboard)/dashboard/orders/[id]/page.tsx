@@ -417,6 +417,11 @@ export default async function OrderPage({ params }: OrderPageProps) {
             proNumber={order.pro_number || null}
             canEdit={!isContact(profile.role)}
             hasInxpressShipments={fulfillments.some(f => f.provider === 'inxpress' && !!f.external_id)}
+            customer={{
+              name: order.contact_name || null,
+              email: order.contact_email || null,
+              phone: order.contact_phone || null,
+            }}
           />
           <OrderFulfillmentsCard fulfillments={fulfillments} />
 

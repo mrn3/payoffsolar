@@ -82,7 +82,7 @@ afterEach(() => {
 
 describe('protected API authentication', () => {
   it('covers every scoped route except the intentional public order routes', () => {
-    expect(Object.keys(routes)).toHaveLength(43);
+    expect(Object.keys(routes)).toHaveLength(46);
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/route.ts');
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/pdf/route.ts');
     expect(Object.keys(routes)).not.toContain('../orders/[id]/invoice/pay/route.ts');

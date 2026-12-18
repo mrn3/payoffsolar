@@ -34,9 +34,9 @@ export const FULFILLMENT_PROVIDERS: FulfillmentProvider[] = [
   {
     id: 'ware_solar',
     name: 'ware.solar',
-    description: 'Drop-ship microinverter products (APsystems EZ1, AP smart meter, EcoFlow Stream).',
+    description: 'Drop-ship plug-in microinverters and smart meters (APsystems, EcoFlow, NEP, Hoymiles) with your promo codes.',
     url: 'https://ware.solar/',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'bigbattery',
@@ -63,7 +63,7 @@ export interface FulfillmentItemHint {
   category_name?: string | null;
 }
 
-const MICROINVERTER_PATTERN = /\b(ez1|apsystems|ap\s*smart|ecoflow|stream)\b/i;
+const MICROINVERTER_PATTERN = /\b(ez1|apsystems|ap\s*smart|ecoflow|stream|nep|bdm|bdnz|hoymiles)\b/i;
 const EG4_PATTERN = /\beg4\b/i;
 
 function isSolarPanel(item: FulfillmentItemHint): boolean {

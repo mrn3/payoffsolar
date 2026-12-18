@@ -33,7 +33,7 @@ export default function OrderFulfillmentsCard({ fulfillments }: OrderFulfillment
               {f.bol_number && (<><dt className="text-gray-500">BOL #</dt><dd>{f.bol_number}</dd></>)}
               {f.pro_number && (<><dt className="text-gray-500">PRO #</dt><dd>{f.pro_number}</dd></>)}
               {f.pickup_number && (<><dt className="text-gray-500">Pickup #</dt><dd>{f.pickup_number}</dd></>)}
-              {f.external_id && (<><dt className="text-gray-500">Shipment ID</dt><dd>{f.external_id}</dd></>)}
+              {f.external_id && (<><dt className="text-gray-500">{f.provider === 'ware_solar' ? 'Order #' : 'Shipment ID'}</dt><dd>{f.external_id}</dd></>)}
             </dl>
             {getCarrierTrackingUrl(f.carrier_name, f.pro_number) && (
               <a
