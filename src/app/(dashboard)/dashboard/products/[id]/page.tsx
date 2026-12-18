@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import {useParams, useRouter} from 'next/navigation';
-import {Product, ProductImage, ProductCategory, ProductWithImages} from '@/lib/types';
+import {Product, ProductImage, ProductCategory} from '@/lib/types';
 import ImageCarousel from '@/components/ui/ImageCarousel';
-import ProductListingManager from '@/components/listings/ProductListingManager';
+import ProductListingsCard from '@/components/listings/ProductListingsCard';
 import {FaArrowLeft, FaEdit} from 'react-icons/fa';
 import {
   getPalletQuantity, getPalletUnitPrice, isSolarPanelCategory, resolvePalletPricing, PALLET_SHIPPING_ZONES,
@@ -265,15 +265,8 @@ export default function ProductDetailPage() {
         </div>
       </div>
 
-      {/* Listing Management */}
       <div className="mt-8">
-        <ProductListingManager
-          product={{ ...product, images: productImages } as ProductWithImages}
-          onListingUpdate={() => {
-            // Optionally refresh product data or show success message
-            console.log('Listings updated');
-          }}
-        />
+        <ProductListingsCard productId={product.id} />
       </div>
     </div>
   );

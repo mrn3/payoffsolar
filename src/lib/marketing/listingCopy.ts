@@ -3,7 +3,8 @@
 import { getPalletQuantity, getPalletUnitPrice, resolvePalletPricing } from '@/lib/utils/pallet';
 import { inferBrand, parseWatts } from '@/lib/marketing/catalog';
 
-export type ListingChannel = 'facebook_marketplace' | 'ksl';
+export const LISTING_CHANNELS = ['facebook_marketplace', 'ksl'] as const;
+export type ListingChannel = (typeof LISTING_CHANNELS)[number];
 export type ListingAngle = 'deal' | 'backup' | 'savings' | 'diy' | 'offgrid';
 export type ProductKind = 'panel' | 'battery' | 'inverter' | 'plugin_kit' | 'full_kit' | 'other';
 
@@ -137,6 +138,12 @@ function getPriceFacts(product: ListingProduct): PriceFacts {
   return { unitPrice, palletQuantity, palletUnitPrice, watts: parseWatts(product.name) };
 }
 
+/** Prices a generated listing can carry: the unit price and, for palletized panels, the pallet price. */
+export function getListingPrices(product: ListingProduct): number[] {
+  const facts = getPriceFacts(product);
+  return facts.palletUnitPrice === null ? [facts.unitPrice] : [facts.unitPrice, facts.palletUnitPrice];
+}
+
 function buildHook(product: ListingProduct, kind: ProductKind, angle: ListingAngle, facts: PriceFacts): string {
   const brand = inferBrand(product.name);
   const kwh = parseKwh(product.name);
@@ -264,13 +271,4 @@ export function generateListingCopy(product: ListingProduct, options: ListingCop
     price,
     description: sections.join('\n\n'),
   };
-}
-
-/** True when a posted listing is old enough that the channel expects a renewal. */
-export function isRenewalDue(channel: ListingChannel, postedAt: string | Date | null | undefined, now = new Date()): boolean {
-  if (!postedAt) return false;
-  const posted = new Date(postedAt);
-  if (Number.isNaN(posted.getTime())) return false;
-  const ageDays = (now.getTime() - posted.getTime()) / 86_400_000;
-  return ageDays >= CHANNEL_LIMITS[channel].renewAfterDays;
 }

@@ -314,63 +314,6 @@ export interface AffiliateCode {
   updated_at: string;
 }
 
-export interface ListingPlatform {
-  id: string;
-  name: string;
-  display_name: string;
-  base_url?: string;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ListingTemplate {
-  id: string;
-  platform_id: string;
-  name: string;
-  title_template?: string;
-  description_template?: string;
-  category_mapping: Record<string, string>;
-  price_adjustment_type: 'none' | 'percentage' | 'fixed';
-  price_adjustment_value: number;
-  shipping_template?: Record<string, any>;
-  is_default: boolean;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ListingTemplateWithPlatform extends ListingTemplate {
-  platform_name?: string;
-  platform_display_name?: string;
-}
-
-export interface ProductListing {
-  id: string;
-  product_id: string;
-  platform_id: string;
-  template_id?: string;
-  external_listing_id?: string;
-  title?: string;
-  description?: string;
-  price?: number;
-  status: 'draft' | 'pending' | 'active' | 'paused' | 'ended' | 'error';
-  listing_url?: string;
-  error_message?: string;
-  last_sync_at?: string;
-  auto_sync: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ProductListingWithDetails extends ProductListing {
-  product_name?: string;
-  product_sku?: string;
-  platform_name?: string;
-  platform_display_name?: string;
-  template_name?: string;
-}
-
 // Project model
 export interface Project {
   id: string;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inferBrand, isServiceProduct, parseWatts } from '../catalog';
-import { CHANNEL_LIMITS, generateListingCopy, htmlToPlainLines, isRenewalDue, suggestAngles } from '../listingCopy';
+import { CHANNEL_LIMITS, generateListingCopy, htmlToPlainLines, suggestAngles } from '../listingCopy';
 
 const panel = {
   name: 'SunPlus 445 Watt Bifacial Solar Panel',
@@ -105,16 +105,5 @@ describe('htmlToPlainLines', () => {
       '• One',
       '• Two',
     ]);
-  });
-});
-
-describe('isRenewalDue', () => {
-  const now = new Date('2026-12-08T12:00:00Z');
-
-  it('flags Marketplace listings after 7 days and KSL after 30', () => {
-    expect(isRenewalDue('facebook_marketplace', '2026-12-01T11:00:00Z', now)).toBe(true);
-    expect(isRenewalDue('facebook_marketplace', '2026-12-03T12:00:00Z', now)).toBe(false);
-    expect(isRenewalDue('ksl', '2026-12-01T11:00:00Z', now)).toBe(false);
-    expect(isRenewalDue('ksl', null, now)).toBe(false);
   });
 });

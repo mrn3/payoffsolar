@@ -32,7 +32,7 @@ export async function GET(
       })),
     });
   } catch (error) {
-    console.error('Error loading listing studio product:', error);
+    console.error('Error loading listing product details:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

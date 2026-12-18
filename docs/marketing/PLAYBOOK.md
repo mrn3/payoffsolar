@@ -23,7 +23,7 @@ marketing-email unsubscribe, and real social links (the footer icons point to `#
 ## 2. Who we sell to and what moves them
 
 Use real feelings and real numbers, and never invent facts. Each angle below is
-also an option in **Listing Studio**.
+also an option on the **Listings** page.
 
 | Audience | What they feel | Message that works | Products |
 | --- | --- | --- | --- |
@@ -66,22 +66,31 @@ Whole-Home Backup Kit → more batteries and panels.
 
 ## 4. Channels
 
-### 4.1 Facebook Marketplace and KSL: Listing Studio (built)
-**Dashboard → Listing Studio** (`/dashboard/listings/studio`)
+### 4.1 Facebook Marketplace and KSL: Listings page (built)
+**Dashboard → Listings** (`/dashboard/listings`). It replaced the old Listing
+Studio, Marketplace Listings and Platform Settings pages.
 
-Why it isn't fully automated: Meta has no API for Marketplace listings. The old
-"Facebook Marketplace" integration was creating Commerce **catalog** products,
-which is why it never produced real listings. Bots that post through a browser
-break Meta's terms and risk the account. KSL automation is similarly fragile.
-Assisted posting is about a minute per listing with no ban risk.
+Why posting isn't fully automated: Meta has no API for Marketplace listings. The
+old integration was creating Commerce **catalog** products, which is why it never
+produced real listings. Bots that post through a browser break Meta's terms and
+risk the account. KSL has no API, and its browser bot broke whenever the site changed.
+So the app automates everything except the final post, which takes about a
+minute per listing with no ban risk.
 
 **Daily 15-minute routine**
-1. Open Listing Studio. It defaults to **Needs action** and sorts by 180-day revenue.
-2. Pick a product and an audience angle, then click **Open Facebook Marketplace**.
-3. **Download all** photos, then copy the title, price and description into the form.
-4. Paste the new listing link into the Studio and click **Mark as posted**.
-5. Work the **Renew due** filter (Marketplace 7 days, KSL 30 days). Change
-   the first photo or the angle when renewing; stale repeats lose ranking.
+1. Open **Listings** and work the **To do** queue top to bottom. Each item says why it's there:
+   - **Take down:** the product is out of stock or inactive. Mark it sold on
+     Facebook or KSL, then click **Mark ended**.
+   - **Price changed:** the catalog price changed since you posted. Edit the price,
+     then click **Mark price updated**.
+   - **Renew due:** Marketplace after 7 days, KSL after 30. Renew it, ideally with a
+     new first photo or angle, then click **Mark renewed**.
+   - **Not posted / Repost:** best sellers first. Pick an audience angle, click
+     **Post on…**, use **Download all** for the photos, copy the title, price and
+     description, then paste the link and click **Mark as posted**.
+2. Saving jumps to the next item, so the queue empties itself.
+3. Each product page shows its Marketplace and KSL status, with a **Do it** link
+   that opens that product in Listings.
 
 **Testing:** post the same product with two angles (for example SunPlus as
 "Wholesale deal" and as "DIY installer"). After 7 days, keep the angle that got

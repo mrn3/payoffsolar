@@ -84,19 +84,38 @@ intentionally blocked private pages, and genuinely deleted URLs are expected
 exclusions. Avoid redirecting unrelated deleted pages to the catalog just to hide
 404s: Google can treat irrelevant redirects as soft 404s.
 
-## Listing Studio (Marketplace & KSL)
+## Listings (Facebook Marketplace & KSL)
 
-`/dashboard/listings/studio` generates ready-to-paste Facebook Marketplace and
-KSL listings (title, price, description, photos) per product and audience angle,
-and records manually posted listings with renewal reminders (Marketplace 7 days,
-KSL 30 days). Meta has no Marketplace listing API, so posting stays manual.
-Manually recorded listings have no external ID, so API status syncs skip them.
-The Google Shopping feed shares the same helpers to exclude Fee/Refund/Shipping/
-Installation line items and report manufacturer brands. See
-`docs/marketing/PLAYBOOK.md` for the marketing plan.
+`/dashboard/listings` is the single place to manage marketplace listings. Meta
+has no API for posting Marketplace listings and KSL has none at all, so the old
+API/browser-bot integrations (and their credentials and templates) were removed.
+Posting stays manual, and everything around it is automated:
+
+- A prioritized to-do queue per channel: take down listings whose product is out
+  of stock or inactive, update listings whose catalog price changed after
+  posting, renew stale listings (Marketplace 7 days, KSL 30 days), then post
+  unlisted products by 180-day revenue. Kit stock comes from component stock.
+- Generated title, price, description and photos per audience angle, with copy
+  buttons. Saving moves on to the next item.
+- Product pages show each channel's status and link straight to that product.
+- The Google Shopping feed (`/api/feed/google-shopping`) is the hands-off channel
+  for Google Merchant Center and Meta catalogs. It shares helpers that exclude
+  Fee/Refund/Shipping/Installation line items and report manufacturer brands.
+
+The rules live in `src/lib/marketing/listingQueue.ts` and the copy generator in
+`src/lib/marketing/listingCopy.ts`. See `docs/marketing/PLAYBOOK.md` for the
+marketing plan.
 
 ```bash
 npm test -- src/lib/marketing
+```
+
+Databases created before this change need a one-time cleanup. It is idempotent
+and removes the old API-created listings, stored marketplace credentials,
+templates and unused platforms:
+
+```bash
+node src/lib/mysql/migrations/retire_listing_api_integrations.js
 ```
 
 ## Learn More

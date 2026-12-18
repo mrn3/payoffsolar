@@ -11,8 +11,7 @@ import DeleteAllProductsModal from '@/components/products/DeleteAllProductsModal
 import ImportProductsModal from '@/components/products/ImportProductsModal';
 import BulkMergeProductsModal from '@/components/products/BulkMergeProductsModal';
 import DuplicateProductsModal from '@/components/products/DuplicateProductsModal';
-import BulkListingModal from '@/components/listings/BulkListingModal';
-import {FaEdit, FaEye, FaImage, FaPlus, FaSearch, FaTrash, FaTrashAlt, FaUpload, FaCopy, FaTimes, FaGlobe, FaBox} from 'react-icons/fa';
+import {FaEdit, FaEye, FaImage, FaPlus, FaSearch, FaTrash, FaTrashAlt, FaUpload, FaCopy, FaTimes, FaBox} from 'react-icons/fa';
 import { createTextPreview } from '@/lib/utils/text';
 import toast from 'react-hot-toast';
 
@@ -54,7 +53,6 @@ export default function ProductsPage() {
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
 
   const [showDuplicatesModal, setShowDuplicatesModal] = useState(false);
-  const [showBulkListingModal, setShowBulkListingModal] = useState(false);
 
   const fetchProducts = async (page: number, search: string = '', includeInactiveProducts: boolean = false, categoryId: string = '', limitNum: number = pageSize) => {
     try {
@@ -366,15 +364,6 @@ export default function ProductsPage() {
                   <FaCopy className="mr-1 h-3 w-3" />
                   Merge Duplicates
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setShowBulkListingModal(true)}
-                  disabled={selectedProductIds.size === 0}
-                  className="inline-flex items-center px-3 py-1.5 border border-transparent text-xs font-medium rounded text-green-700 bg-green-100 hover:bg-green-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <FaGlobe className="mr-1 h-3 w-3" />
-                  Create Listings
-                </button>
               </div>
             </div>
             <button
@@ -602,16 +591,6 @@ export default function ProductsPage() {
         }}
       />
 
-      {/* Bulk Listing Modal */}
-      <BulkListingModal
-        isOpen={showBulkListingModal}
-        onClose={() => setShowBulkListingModal(false)}
-        selectedProducts={products.filter(p => selectedProductIds.has(p.id))}
-        onComplete={() => {
-          clearSelection();
-          fetchProducts(currentPage, searchQuery, includeInactive, selectedCategory);
-        }}
-      />
     </div>
   );
 }

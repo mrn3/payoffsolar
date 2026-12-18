@@ -77,15 +77,13 @@ export default function DashboardNavigation({ userProfile }: NavigationProps) {
       { href: '/dashboard/orders', icon: <FaShoppingCart className="mr-3 h-5 w-5" />, label: 'Orders' },
       { href: '/dashboard/trip-planner', icon: <FaRoute className="mr-3 h-5 w-5" />, label: 'Trip Planner' },
       { href: '/dashboard/affiliate-codes', icon: <FaTag className="mr-3 h-5 w-5" />, label: 'Affiliate Codes' },
-      { href: '/dashboard/listings/studio', icon: <FaGlobe className="mr-3 h-5 w-5" />, label: 'Listing Studio' },
-      { href: '/dashboard/listings', icon: <FaGlobe className="mr-3 h-5 w-5" />, label: 'Marketplace Listings' },
+      { href: '/dashboard/listings', icon: <FaGlobe className="mr-3 h-5 w-5" />, label: 'Listings' },
       { href: '/dashboard/inventory', icon: <FaWarehouse className="mr-3 h-5 w-5" />, label: 'Inventory' },
       { href: '/dashboard/warehouses', icon: <FaBuilding className="mr-3 h-5 w-5" />, label: 'Warehouses' },
       { href: '/dashboard/cost-categories', icon: <FaTags className="mr-3 h-5 w-5" />, label: 'Cost Categories' },
       { href: '/dashboard/cms', icon: <FaEdit className="mr-3 h-5 w-5" />, label: 'CMS' },
 	      { href: '/dashboard/account', icon: <FaUser className="mr-3 h-5 w-5" />, label: 'Account' },
       { href: '/dashboard/settings', icon: <FaCog className="mr-3 h-5 w-5" />, label: 'Settings' },
-      { href: '/dashboard/settings/platforms', icon: <FaCog className="mr-3 h-5 w-5" />, label: 'Platform Settings' },
       { href: '/dashboard/settings/analytics-test', icon: <FaCog className="mr-3 h-5 w-5" />, label: 'Analytics Test' },
     ];
   };
